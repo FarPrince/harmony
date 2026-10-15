@@ -9,7 +9,7 @@ Playback uses libmpv (`media_kit`), tags are read with `audio_metadata_reader`, 
 **RPM (Fedora, x86_64)** — download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it:
 
 ```bash
-sudo dnf install ./harmony-1.0.0-1.fc44.x86_64.rpm      # pulls in mpv-libs and gtk3
+sudo dnf install ./harmony-1.0.1-1.fc44.x86_64.rpm      # pulls in mpv-libs and gtk3
 ```
 
 The RPM is built on Fedora 44; other Fedora releases may need a rebuild (see [Packaging](#packaging)). The package installs the app to `/usr/lib64/harmony`, a `harmony` command, a menu entry and the icon.
@@ -34,11 +34,22 @@ Add music in **Settings → Library**.
 - **Lyrics (local only)**: from tags, `.lrc`/`.txt` files beside the track (several name patterns), your library folders and extra lyrics folders. Synced scrolling; click a line to seek. Nothing touches the network.
 - **Now playing**: an animated frosty background (or a gradient, or your own images), animated track transitions, clickable artist, album and genre, and lyrics settings (size range, alignment, font, palette, auto-open, audio format line).
 - **MPRIS 2**: media keys, the KDE Plasma media widget, the lock screen and `playerctl`, with metadata, cover art URLs and `Seeked`/`PropertiesChanged`.
-- **Last.fm**: bring your own API key and secret (last.fm/api/account/create). Browser authorisation, "now playing", scrobbles at half the track length or 4 minutes, and an offline retry queue.
+- **Last.fm**: bring your own API key and secret (last.fm/api/account/create); both are saved as you type and Connect enables once both are filled. Browser authorisation, "now playing", scrobbles at half the track length or 4 minutes, and an offline retry queue. Optionally the Recently played and Most played pages show your Last.fm history (see below).
 - **Artist images**: local `artist.jpg`/`folder.jpg` first, otherwise Deezer's public search (exact name match only, cached, can be disabled).
 - **Tag editor**: title, artist, album, album artist, genre, year, track, disc and cover art (replace or remove). "Edit album tags" applies to every track.
 - **File dialogs**: KDE's own dialog through the desktop portal, falling back to kdialog, zenity and then an in-app browser.
 - **Narrow windows**: below 900 px the sidebar and play bar rearrange; the audio panels and volume stay reachable.
+
+### Play history and Last.fm
+
+Harmony keeps two separate records and never merges them.
+
+- **Local**: a play counts once each time a track starts, after 30 s or half its length, whichever comes first. It raises the track's play count and sets its last-played time (saved with the library). The Plays total in Settings, the Plays line in the track info and the "Play count" sort always use these local numbers.
+- **Last.fm**: when connected and "Scrobble plays and send now playing" is on, Harmony sends "now playing" when a track starts and a scrobble at half its length (at most 4 minutes; tracks under 30 s are skipped). Scrobbles wait in an offline queue (up to 500).
+- **Recently played / Most played** with "Use Last.fm for Recently played and Most played" **on**: Recently played lists your latest 1,000 Last.fm plays, each song once, with when it was played ("Now", "3 min ago", "Yesterday", then a date). Most played lists your top 1,000 songs with Last.fm's play counts. Every Last.fm entry is listed with its album, length and cover where Last.fm has them. Entries that match a file in the library (by title and artist, ignoring notes such as "(From …)") play as usual; the rest show a cloud icon and cannot be played. For a song in both, the later of Last.fm's time and the local one is shown, and the song that is playing says "Now". The subtitle reads "791 tracks from Last.fm · 735 in your library".
+- Same pages with the setting **off**: only local files, with when they were played (Recently played) or how many times (Most played).
+- **Refreshing**: opening Recently played reloads the recent list when it is over 30 s old; Most played reloads when over 5 minutes old; "Refresh from Last.fm" reloads both. The last result is cached on disk.
+- **No syncing**: Last.fm history is never copied into the local counts, and plays made before connecting or with scrobbling off are never sent. With scrobbling off and history on, plays here do not add new rows to Recently played. Local counting and scrobbling use different trigger points, so the local count can be higher than Last.fm's.
 
 ### Look
 
@@ -73,12 +84,12 @@ They are ignored while you type in a field or a dialog is open.
 export PATH=$HOME/development/flutter/bin:$PATH
 dart format lib test integration_test test_driver
 flutter analyze
-dbus-run-session -- flutter test         # 167 tests
+dbus-run-session -- flutter test         # 171 tests
 ```
 
 - Run the tests inside `dbus-run-session`: the MPRIS, portal and accent tests talk to a real D-Bus session. They must never run on your own session bus, or the real file chooser would open on your screen (those tests skip themselves without a private bus).
 - Some tests copy a small sample library. `scripts/gen-test-music.sh` creates it in `./test-music` the first time it is needed (it needs `ffmpeg`).
-- Two real-D-Bus tests (the file chooser and the accent portal) can fail under the load of a full parallel run. They pass when run alone.
+- Two real-D-Bus tests (the file chooser and the accent portal) can fail under the load of a full parallel run, for example with "Too many open files" when the inotify instance limit (`fs.inotify.max_user_instances`, 128 by default) is used up next to a busy desktop. They pass when run alone; `flutter test --concurrency=3` keeps a full run clean.
 
 ### Performance
 

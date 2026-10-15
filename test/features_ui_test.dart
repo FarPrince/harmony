@@ -1175,6 +1175,46 @@ void main() {
       expect(find.byKey(const ValueKey('lastfm-get-key')), findsOneWidget);
       await settle(tester);
     });
+
+    testWidgets(
+      'Last.fm key and secret are saved as you type, and Connect enables once both are filled',
+      (tester) async {
+        final h = await boot(tester);
+        app.go(Kind.settings);
+        await tester.pump();
+        final keyField = find.byKey(const ValueKey('lastfm-key'));
+        final secretField = find.byKey(const ValueKey('lastfm-secret'));
+        final connect = find.byKey(const ValueKey('lastfm-connect'));
+        bool enabled() =>
+            tester.widget<FilledButton>(connect).onPressed != null;
+        await reveal(tester, connect);
+
+        expect(enabled(), isFalse);
+        await tester.enterText(keyField, ' abc123 ');
+        await tester.pump();
+        expect(enabled(), isFalse, reason: 'the secret is still empty');
+        expect(h.lib.cfgGet<String>('lastfm.apiKey', ''), 'abc123');
+
+        await tester.enterText(secretField, '   ');
+        await tester.pump();
+        expect(enabled(), isFalse, reason: 'blank does not count');
+
+        await tester.enterText(secretField, 'def456');
+        await tester.pump();
+        expect(enabled(), isTrue);
+        expect(h.lib.cfgGet<String>('lastfm.secret', ''), 'def456');
+        expect(app.lastfm.hasKeys, isTrue);
+
+        await tester.enterText(keyField, '');
+        await tester.pump();
+        expect(
+          enabled(),
+          isFalse,
+          reason: 'clearing a field disables it again',
+        );
+        await settle(tester);
+      },
+    );
   });
 
   group('round 4', () {
@@ -1555,15 +1595,17 @@ void main() {
 
   group('round 7', () {
     testWidgets(
-      'Recently played / Most played come from Last.fm when connected, and fall back to local plays',
+      'Recently played / Most played: local files with when / how often, or everything Last.fm has when it is on',
       (tester) async {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        int ago(Duration d) => nowMs - d.inMilliseconds;
         final tracks = [
           fakeTrack('Alpha', artist: 'Ann', album: 'One', no: 1)
             ..plays = 9
-            ..lastPlayed = 100,
+            ..lastPlayed = ago(const Duration(minutes: 10)),
           fakeTrack('Beta', artist: 'Bob', album: 'Two', no: 1)
             ..plays = 1
-            ..lastPlayed = 50,
+            ..lastPlayed = ago(const Duration(hours: 3)),
           fakeTrack('Gamma', artist: 'Cy', album: 'Three', no: 1),
         ];
         final h = await boot(tester, tracks: tracks);
@@ -1574,6 +1616,8 @@ void main() {
         }
 
         double y(String s) => tester.getTopLeft(find.text(s).first).dy;
+
+        // ── Last.fm off / not connected: only local files, and when they were played ──
         await open('nav-recent');
         expect(
           find.text('Gamma'),
@@ -1581,24 +1625,48 @@ void main() {
           reason: 'local history: only played tracks',
         );
         expect(find.byKey(const ValueKey('lastfm-refresh')), findsNothing);
+        expect(find.text('10 min ago'), findsOneWidget);
+        expect(find.text('3 h ago'), findsOneWidget);
+        expect(y('Alpha'), lessThan(y('Beta')), reason: 'latest first');
+        await h.player.playList([tracks[1]], 0);
+        await tester.pump();
+        expect(
+          find.text('Now'),
+          findsOneWidget,
+          reason: 'the playing track says Now',
+        );
+        expect(find.text('3 h ago'), findsNothing);
+        await open('nav-most');
+        expect(find.text('9 plays'), findsOneWidget);
+        expect(find.text('1 play'), findsOneWidget);
+        await open('nav-recent');
 
-        // connect (without network) and give it history
+        // ── connect (without network) and give it history ──
         final fm = app.lastfm;
         h.lib.cfgSet('lastfm.apiKey', 'K', notify: false);
         h.lib.cfgSet('lastfm.secret', 'S', notify: false);
         h.lib.cfgSet('lastfm.session', 'SK', notify: false);
         h.lib.cfgSet('lastfm.user', 'bob');
-        fm.recent = const [
-          FmEntry('Cy', 'Gamma'),
-          FmEntry('Ann', 'Alpha'),
-          FmEntry('Cy', 'Gamma'),
-          FmEntry('Nobody', 'Unknown'),
+        final nowS = nowMs ~/ 1000;
+        fm.recent = [
+          FmEntry('Cy', 'Gamma', playedAt: nowS - 180),
+          FmEntry('Ann', 'Alpha', playedAt: nowS - 7200),
+          FmEntry('Cy', 'Gamma', playedAt: nowS - 9000),
+          FmEntry(
+            'Nobody',
+            'Unknown',
+            album: 'Elsewhere',
+            playedAt: nowS - 2 * 86400,
+          ),
+          FmEntry('Bob', 'Beta', playedAt: nowS - 5 * 86400),
         ];
         fm.top = const [
           FmEntry('Cy', 'Gamma', playcount: 50),
           FmEntry('Bob', 'Beta', playcount: 3),
+          FmEntry('Nobody', 'Unknown', playcount: 7, duration: 200),
         ];
         fm.historyAt = DateTime.now();
+        fm.topAt = DateTime.now();
         app.notifyListeners();
         fm.notifyListeners();
         await tester.pump();
@@ -1610,13 +1678,43 @@ void main() {
           reason: 'listed from Last.fm although never played here',
         );
         expect(
+          find.text('Unknown'),
+          findsOneWidget,
+          reason: 'listed although it is not in the library',
+        );
+        expect(find.text('Elsewhere'), findsOneWidget, reason: 'its album');
+        expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
+        expect(
           y('Gamma'),
           lessThan(y('Alpha')),
           reason: 'Last.fm order, deduped',
         );
+        expect(y('Alpha'), lessThan(y('Unknown')));
+        expect(find.text('3 min ago'), findsOneWidget);
         expect(
-          find.textContaining('2 of 3 found in your library'),
+          find.text('10 min ago'),
           findsOneWidget,
+          reason: 'Alpha: played here since Last.fm last heard of it',
+        );
+        expect(find.text('2 days ago'), findsOneWidget);
+        expect(find.text('Now'), findsOneWidget, reason: 'Beta is playing');
+        expect(find.text('5 days ago'), findsNothing);
+        expect(
+          find.text('4 tracks from Last.fm · 3 in your library'),
+          findsOneWidget,
+        );
+
+        // what Last.fm says is playing right now
+        fm.recent = [
+          const FmEntry('Nobody', 'Unknown', nowPlaying: true, playedAt: 1),
+          ...fm.recent,
+        ];
+        fm.notifyListeners();
+        await tester.pump();
+        expect(
+          find.text('Now'),
+          findsNWidgets(2),
+          reason: 'Beta here, Unknown on Last.fm',
         );
 
         await open('nav-most');
@@ -1626,12 +1724,18 @@ void main() {
           findsNothing,
           reason: 'not in the Last.fm top list',
         );
+        expect(find.text('50 plays'), findsOneWidget);
+        expect(find.text('3 plays'), findsOneWidget);
+        expect(find.text('7 plays'), findsOneWidget);
+        expect(find.text('Unknown'), findsOneWidget);
+        expect(find.text('3:20'), findsOneWidget, reason: 'its length');
 
         // switch it off in Settings → local plays again
         fm.setUseHistory(false);
         await tester.pump();
         expect(find.byKey(const ValueKey('lastfm-refresh')), findsNothing);
-        expect(find.text('Alpha'), findsOneWidget);
+        expect(find.text('Unknown'), findsNothing);
+        expect(find.text('9 plays'), findsOneWidget);
         await settle(tester);
       },
     );

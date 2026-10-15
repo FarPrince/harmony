@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -26,6 +27,82 @@ String fmtLong(double sec) {
 
 String count(String kind, int n) => tr('count.$kind', {'n': n});
 
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// When something was played, relative to now: "Just now", "3 min ago", "2 h ago", "Yesterday", "5 days ago", then a date.
+String fmtWhen(int epochMs, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final at = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  final d = n.difference(at);
+  if (d.inMinutes < 1) return tr('when.now');
+  if (d.inMinutes < 60) return tr('when.min', {'n': d.inMinutes});
+  if (d.inHours < 24) return tr('when.hour', {'n': d.inHours});
+  final days = DateTime(
+    n.year,
+    n.month,
+    n.day,
+  ).difference(DateTime(at.year, at.month, at.day)).inDays;
+  if (days == 1) return tr('when.yesterday');
+  if (days < 7) return tr('when.days', {'n': days});
+  final date = '${_months[at.month - 1]} ${at.day}';
+  return at.year == n.year ? date : '$date, ${at.year}';
+}
+
+/// Ticks every 20 s, but only while something listens, so "3 min ago" labels stay current without an idle timer.
+class _Ticker extends ChangeNotifier {
+  Timer? _t;
+  @override
+  void addListener(VoidCallback l) {
+    super.addListener(l);
+    _t ??= Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => notifyListeners(),
+    );
+  }
+
+  @override
+  void removeListener(VoidCallback l) {
+    super.removeListener(l);
+    if (!hasListeners) {
+      _t?.cancel();
+      _t = null;
+    }
+  }
+}
+
+final _ticker = _Ticker();
+
+/// A short label that is worked out again every 20 s while it is on screen (relative times).
+class WhenText extends StatelessWidget {
+  const WhenText(this.label, {super.key, this.style});
+  final String Function() label;
+  final TextStyle? style;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _ticker,
+    builder: (context, _) => Text(
+      label(),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.right,
+      style: style,
+    ),
+  );
+}
+
 /// The player bar is a rounded dock floating above the bottom edge.
 const double playerBarMargin = 12;
 
@@ -47,6 +124,23 @@ int coverPx(BuildContext context, double logical) {
   return 1024;
 }
 
+/// Frame builder that fades an image in when it had to be decoded (an already-decoded one is drawn at once).
+ImageFrameBuilder _fadeIn(Widget placeholder) => (context, child, frame, sync) {
+  if (sync) return child;
+  return Stack(
+    fit: StackFit.expand,
+    children: [
+      frame == null ? placeholder : const SizedBox.shrink(),
+      AnimatedOpacity(
+        opacity: frame == null ? 0 : 1,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: child,
+      ),
+    ],
+  );
+};
+
 /// Image that fades in when it had to be decoded (an already-decoded one is drawn at once, so scrolling does not flicker).
 Widget fadingImage(
   File f,
@@ -62,22 +156,49 @@ Widget fadingImage(
   cacheWidth: cacheWidth,
   gaplessPlayback: true,
   errorBuilder: (_, _, _) => placeholder,
-  frameBuilder: (context, child, frame, sync) {
-    if (sync) return child;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        frame == null ? placeholder : const SizedBox.shrink(),
-        AnimatedOpacity(
-          opacity: frame == null ? 0 : 1,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          child: child,
-        ),
-      ],
-    );
-  },
+  frameBuilder: _fadeIn(placeholder),
 );
+
+/// A cover from Last.fm (a picture on their servers) for a history entry that is not in the library.
+class FmCover extends StatelessWidget {
+  const FmCover(this.url, {super.key, this.size = 48, this.radius = 12});
+  final String? url;
+  final double size, radius;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: cs.surfaceContainerHighest,
+      child: Center(
+        child: Icon(
+          Icons.music_note,
+          size: size * 0.45,
+          color: cs.onSurfaceVariant.withValues(alpha: .6),
+        ),
+      ),
+    );
+    final u = url;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: u == null
+            ? placeholder
+            : Image.network(
+                u,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                cacheWidth: coverPx(context, size),
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => placeholder,
+                frameBuilder: _fadeIn(placeholder),
+              ),
+      ),
+    );
+  }
+}
 
 /// Cover art with graceful placeholder; resolves via the library's cover cache.
 class CoverArt extends StatelessWidget {

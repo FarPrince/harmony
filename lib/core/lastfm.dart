@@ -16,22 +16,63 @@ class LastFmException implements Exception {
   String toString() => 'Last.fm error $code: $message';
 }
 
-/// One entry of the user's Last.fm history (a scrobble, or a top track with its play count).
+/// One entry of the user's Last.fm history: a scrobble (with when it was played), or a top track (with its play count).
+/// Everything Last.fm sends for it is kept: album, cover picture, length.
 class FmEntry {
-  const FmEntry(this.artist, this.title, {this.album = '', this.playcount});
+  const FmEntry(
+    this.artist,
+    this.title, {
+    this.album = '',
+    this.playcount,
+    this.playedAt,
+    this.image,
+    this.duration,
+    this.nowPlaying = false,
+  });
   final String artist, title, album;
   final int? playcount;
+
+  /// Unix seconds of the scrobble.
+  final int? playedAt;
+
+  /// Cover picture URL on Last.fm's servers (null when it only has its grey placeholder).
+  final String? image;
+
+  /// Length in seconds, when Last.fm knows it.
+  final int? duration;
+
+  /// Last.fm said this is playing right now (on any device). Not stored: after a restart it is just a time.
+  final bool nowPlaying;
+
+  /// The same entry, dated [at] (Last.fm gives a now-playing track no timestamp).
+  FmEntry stamped(DateTime at) => FmEntry(
+    artist,
+    title,
+    album: album,
+    playcount: playcount,
+    playedAt: at.millisecondsSinceEpoch ~/ 1000,
+    image: image,
+    duration: duration,
+    nowPlaying: nowPlaying,
+  );
+
   Map<String, dynamic> toJson() => {
     'artist': artist,
     'title': title,
     'album': album,
     'playcount': playcount,
+    'playedAt': playedAt,
+    'image': image,
+    'duration': duration,
   };
   factory FmEntry.fromJson(Map<String, dynamic> j) => FmEntry(
     j['artist'] as String? ?? '',
     j['title'] as String? ?? '',
     album: j['album'] as String? ?? '',
     playcount: j['playcount'] as int?,
+    playedAt: j['playedAt'] as int?,
+    image: j['image'] as String?,
+    duration: j['duration'] as int?,
   );
 }
 
@@ -90,7 +131,9 @@ class LastFm extends ChangeNotifier {
 
   /// Most played first.
   List<FmEntry> top = const [];
-  DateTime? historyAt;
+
+  /// When [recent] / [top] were fetched ([top] is skipped by quick refreshes of the recent list).
+  DateTime? historyAt, topAt;
   bool loadingHistory = false;
   bool get useHistory => lib.cfgGet<bool>('lastfm.history', true);
   void setUseHistory(bool v) {
@@ -110,23 +153,28 @@ class LastFm extends ChangeNotifier {
     ];
     recent = read(j['recent']);
     top = read(j['top']);
-    final at = j['at'];
+    final at = j['at'], tAt = j['topAt'];
     if (at is int) historyAt = DateTime.fromMillisecondsSinceEpoch(at);
+    topAt = tAt is int
+        ? DateTime.fromMillisecondsSinceEpoch(tAt)
+        : historyAt; // older cache files have one time for both
     notifyListeners();
   }
 
-  /// Reloads the history if it is older than [maxAge] (default 5 minutes).
+  /// Reloads the history if it is older than [maxAge] (default 5 minutes). [recentOnly] checks, and reloads, just the
+  /// recently played list (the Recently played page uses it with a short [maxAge] so "3 min ago" stays true).
   Future<void> refreshHistoryIfStale({
     Duration maxAge = const Duration(minutes: 5),
+    bool recentOnly = false,
   }) {
-    final at = historyAt;
+    final at = recentOnly ? historyAt : topAt;
     if (at != null && DateTime.now().difference(at) < maxAge) {
       return Future.value();
     }
-    return refreshHistory();
+    return refreshHistory(recentOnly: recentOnly);
   }
 
-  Future<void> refreshHistory() async {
+  Future<void> refreshHistory({bool recentOnly = false}) async {
     if (!historyActive || loadingHistory) return;
     loadingHistory = true;
     notifyListeners();
@@ -135,35 +183,44 @@ class LastFm extends ChangeNotifier {
         'user.getRecentTracks',
         {'extended': '0'},
         (j) => (j['recenttracks'] as Map?)?['track'],
-        (t) {
-          if ((t['@attr'] as Map?)?['nowplaying'] == 'true') return null;
-          return FmEntry(
-            _text(t['artist']),
-            '${t['name'] ?? ''}',
-            album: _text(t['album']),
-          );
-        },
-        maxPages: 5,
-      );
-      final t = await _pages(
-        'user.getTopTracks',
-        {'period': 'overall'},
-        (j) => (j['toptracks'] as Map?)?['track'],
         (t) => FmEntry(
           _text(t['artist']),
           '${t['name'] ?? ''}',
-          playcount: int.tryParse('${t['playcount'] ?? ''}'),
+          album: _text(t['album']),
+          playedAt: _secs((t['date'] as Map?)?['uts']),
+          image: _image(t['image']),
+          nowPlaying: (t['@attr'] as Map?)?['nowplaying'] == 'true',
         ),
         maxPages: 5,
       );
-      recent = r;
-      top = t;
-      historyAt = DateTime.now();
+      final t = recentOnly
+          ? null
+          : await _pages(
+              'user.getTopTracks',
+              {'period': 'overall'},
+              (j) => (j['toptracks'] as Map?)?['track'],
+              (t) => FmEntry(
+                _text(t['artist']),
+                '${t['name'] ?? ''}',
+                playcount: int.tryParse('${t['playcount'] ?? ''}'),
+                duration: _secs(t['duration']),
+                image: _image(t['image']),
+              ),
+              maxPages: 5,
+            );
+      final at = DateTime.now();
+      recent = [for (final e in r) e.nowPlaying ? e.stamped(at) : e];
+      historyAt = at;
+      if (t != null) {
+        top = t;
+        topAt = at;
+      }
       lastError = null;
       await lib.store.write('lastfm_history', {
         'at': historyAt!.millisecondsSinceEpoch,
-        'recent': [for (final e in r) e.toJson()],
-        'top': [for (final e in t) e.toJson()],
+        if (topAt != null) 'topAt': topAt!.millisecondsSinceEpoch,
+        'recent': [for (final e in recent) e.toJson()],
+        'top': [for (final e in top) e.toJson()],
       });
     } on Object catch (e) {
       _noteError(e);
@@ -171,6 +228,28 @@ class LastFm extends ChangeNotifier {
       loadingHistory = false;
       notifyListeners();
     }
+  }
+
+  /// Last.fm's grey star, sent when it has no picture.
+  static const _placeholderImage = '2a96cbd8b46e442fc41c2b86b821562f';
+
+  /// Picks a cover from Last.fm's list of {"#text": url, "size": …}: "large" (174 px) when there, else the biggest.
+  static String? _image(Object? v) {
+    if (v is! List) return null;
+    String? any, large;
+    for (final i in v) {
+      if (i is! Map) continue;
+      final u = '${i['#text'] ?? ''}';
+      if (u.isEmpty || u.contains(_placeholderImage)) continue;
+      any = u;
+      if (i['size'] == 'large') large = u;
+    }
+    return large ?? any;
+  }
+
+  static int? _secs(Object? v) {
+    final n = int.tryParse('${v ?? ''}');
+    return n != null && n > 0 ? n : null;
   }
 
   /// Artist/album come as a plain string, or as {"#text": …} / {"name": …}.
@@ -325,7 +404,7 @@ class LastFm extends ChangeNotifier {
 
   void disconnect() {
     recent = top = const [];
-    historyAt = null;
+    historyAt = topAt = null;
     lib.cfgSet('lastfm.session', '', notify: false);
     lib.cfgSet('lastfm.user', '', notify: false);
     lastError = null;

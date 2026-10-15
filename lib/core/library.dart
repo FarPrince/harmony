@@ -26,6 +26,13 @@ String norm(String s) => s
     .replaceAll('ç', 'c');
 
 /// Owns the persisted library and settings. UI listens to it.
+/// One row of a Last.fm history list: what Last.fm says, and the library file it matches (if any).
+class HistoryItem {
+  const HistoryItem(this.entry, this.track);
+  final FmEntry entry;
+  final Track? track;
+}
+
 class Library extends ChangeNotifier {
   Library(this.store);
   final Store store;
@@ -516,30 +523,47 @@ class Library extends ChangeNotifier {
       (tracks.where((t) => t.plays > 0).toList()
         ..sort((a, b) => b.plays.compareTo(a.plays)));
 
-  /// Library tracks for a list of Last.fm entries, in the same order, each track once. Entries that are not in the
-  /// library are skipped. Matches on the normalized title plus any of the track's artists (tags like "A; B" are fine).
-  List<Track> matchHistory(List<FmEntry> entries) {
-    final byTitle = <String, List<Track>>{};
+  /// Every Last.fm entry in order, each with the library file it matches (null when there is none). The same song is
+  /// listed once. A match is the title (or the title without "(From …)" / "[…]" / "- Remastered" notes) plus any of the
+  /// track's artists, so tags like "A; B" and small naming differences still find the file.
+  List<HistoryItem> historyItems(List<FmEntry> entries) {
+    final exact = <String, List<Track>>{}, loose = <String, List<Track>>{};
     for (final t in tracks) {
-      (byTitle[norm(t.title)] ??= []).add(t);
+      (exact[norm(t.title)] ??= []).add(t);
+      final b = _baseTitle(t.title);
+      if (b.isNotEmpty) (loose[b] ??= []).add(t);
     }
-    final seen = <String>{};
-    final out = <Track>[];
-    for (final e in entries) {
-      final cands = byTitle[norm(e.title)];
-      if (cands == null) continue;
-      final a = norm(e.artist);
-      for (final t in cands) {
-        if (a.isEmpty ||
-            norm(t.artist).contains(a) ||
-            a.contains(norm(t.artist))) {
-          if (seen.add(t.path)) out.add(t);
-          break;
+    Track? find(Map<String, List<Track>> m, String key, String artist) {
+      for (final t in m[key] ?? const <Track>[]) {
+        final ta = norm(t.artist);
+        if (artist.isEmpty || ta.contains(artist) || artist.contains(ta)) {
+          return t;
         }
       }
+      return null;
+    }
+
+    final seen = <String>{};
+    final out = <HistoryItem>[];
+    for (final e in entries) {
+      final a = norm(e.artist);
+      if (!seen.add('$a\t${norm(e.title)}')) continue;
+      var t = find(exact, norm(e.title), a);
+      if (t == null) {
+        final b = _baseTitle(e.title);
+        if (b.isNotEmpty) t = find(loose, b, a);
+      }
+      out.add(HistoryItem(e, t));
     }
     return out;
   }
+
+  static String _baseTitle(String s) =>
+      norm(s)
+          .replaceAll(RegExp(r'\s*[\(\[][^\)\]]*[\)\]]'), '')
+          .replaceAll(RegExp(r'\s+-\s+.*$'), '')
+          .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+          .trim();
 
   double get totalDuration => tracks.fold(0, (s, t) => s + t.duration);
 }

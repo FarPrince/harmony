@@ -28,6 +28,19 @@ class _LastFmSectionState extends State<LastFmSection> {
 
   LastFm get fm => app.lastfm;
 
+  bool get _hasBoth =>
+      key.text.trim().isNotEmpty && secret.text.trim().isNotEmpty;
+
+  /// Keeps what was typed: saved as you type (not only on Connect), and the notify re-evaluates the Connect button.
+  void _edited() => fm.setKeys(key.text, secret.text);
+
+  @override
+  void dispose() {
+    key.dispose();
+    secret.dispose();
+    super.dispose();
+  }
+
   Future<void> _guard(Future<void> Function() f) async {
     setState(() {
       busy = true;
@@ -126,6 +139,7 @@ class _LastFmSectionState extends State<LastFmSection> {
                   TextField(
                     key: const ValueKey('lastfm-key'),
                     controller: key,
+                    onChanged: (_) => _edited(),
                     decoration: InputDecoration(
                       labelText: tr('lastfm.apiKey'),
                       isDense: true,
@@ -136,6 +150,7 @@ class _LastFmSectionState extends State<LastFmSection> {
                     key: const ValueKey('lastfm-secret'),
                     controller: secret,
                     obscureText: true,
+                    onChanged: (_) => _edited(),
                     decoration: InputDecoration(
                       labelText: tr('lastfm.secret'),
                       isDense: true,
@@ -148,12 +163,7 @@ class _LastFmSectionState extends State<LastFmSection> {
                     children: [
                       FilledButton(
                         key: const ValueKey('lastfm-connect'),
-                        onPressed:
-                            busy ||
-                                key.text.trim().isEmpty &&
-                                    secret.text.trim().isEmpty
-                            ? null
-                            : _start,
+                        onPressed: busy || !_hasBoth ? null : _start,
                         child: Text(tr('lastfm.connect')),
                       ),
                       if (token != null)

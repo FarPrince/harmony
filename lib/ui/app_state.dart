@@ -256,7 +256,12 @@ class AppState extends ChangeNotifier {
     nowPlayingOpen = false;
     if ((k == Kind.recent || k == Kind.most) && lastfm.historyActive) {
       unawaited(
-        lastfm.refreshHistoryIfStale(),
+        k == Kind.recent
+            ? lastfm.refreshHistoryIfStale(
+                maxAge: const Duration(seconds: 30),
+                recentOnly: true,
+              )
+            : lastfm.refreshHistoryIfStale(),
       ); // keep the Last.fm lists fresh when you open them
     }
     notifyListeners();

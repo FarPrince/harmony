@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../core/i18n.dart';
+import '../core/lastfm.dart' show FmEntry;
 import '../core/library.dart';
 import '../core/models.dart';
 import 'app_state.dart';
@@ -18,10 +19,18 @@ class TrackRow extends StatelessWidget {
     required this.track,
     required this.index,
     required this.list,
+    this.extra,
+    this.nowWhenPlaying = false,
   });
   final Track track;
   final int index;
   final List<Track> list;
+
+  /// A short label before the length, e.g. when it was played or how often. Null: no such column.
+  final String Function()? extra;
+
+  /// Show "Now" there while this is the track that is playing.
+  final bool nowWhenPlaying;
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +129,15 @@ class TrackRow extends StatelessWidget {
                           ),
                         ),
                       ],
+                      if (extra != null)
+                        _ExtraCell(
+                          playing && nowWhenPlaying
+                              ? () => tr('when.playingNow')
+                              : extra!,
+                          wide: wide,
+                          style: dim,
+                          bold: playing && nowWhenPlaying,
+                        ),
                       SizedBox(
                         width: 52,
                         child: Text(
@@ -160,6 +178,125 @@ class TrackRow extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The "when it was played / how often" column of a track row.
+class _ExtraCell extends StatelessWidget {
+  const _ExtraCell(
+    this.label, {
+    required this.wide,
+    required this.style,
+    this.bold = false,
+  });
+  final String Function() label;
+  final bool wide, bold;
+  final TextStyle style;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 8, right: 8),
+    child: SizedBox(
+      width: wide ? 96 : 86,
+      child: WhenText(
+        label,
+        style: style.copyWith(
+          fontSize: wide ? null : 12,
+          fontWeight: bold ? FontWeight.w700 : null,
+        ),
+      ),
+    ),
+  );
+}
+
+/// A Last.fm history entry with no file in the library. Laid out like a track row, with what Last.fm knows about it;
+/// it cannot be played.
+class FmRow extends StatelessWidget {
+  const FmRow({super.key, required this.entry, this.extra, this.nowStyle});
+  final FmEntry entry;
+  final String Function()? extra;
+  final bool? nowStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width > 900;
+    final dim = TextStyle(color: cs.onSurfaceVariant);
+    Widget cell(String t, {int flex = 2}) => Expanded(
+      flex: flex,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          t,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: dim,
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            FmCover(entry.image, size: 44, radius: Shapes.md),
+            const SizedBox(width: 14),
+            Expanded(
+              flex: 3,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  if (!wide)
+                    Text(
+                      entry.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: dim.copyWith(fontSize: 12),
+                    ),
+                ],
+              ),
+            ),
+            if (wide) ...[cell(entry.artist), cell(entry.album)],
+            if (extra != null)
+              _ExtraCell(
+                extra!,
+                wide: wide,
+                style: dim,
+                bold: nowStyle ?? false,
+              ),
+            SizedBox(
+              width: 52,
+              child: Text(
+                entry.duration == null ? '' : fmtTime(entry.duration!),
+                textAlign: TextAlign.right,
+                style: dim,
+              ),
+            ),
+            Tooltip(
+              message: tr('lastfm.history.notLocal'),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Icon(
+                  Icons.cloud_outlined,
+                  size: 20,
+                  color: dim.color!.withValues(alpha: .7),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -292,15 +429,28 @@ class TrackPage extends StatelessWidget {
     this.before = const [],
     this.sortHeader,
     this.empty,
+    this.extra,
+    this.nowWhenPlaying = false,
+    this.rowCount,
+    this.rowBuilder,
   });
   final Widget header;
   final List<Track> tracks;
+
+  /// Label for the extra column of each track row (when it was played, play count).
+  final String Function(Track)? extra;
+  final bool nowWhenPlaying;
+
+  /// Own rows instead of one per track (the Last.fm history lists, which also have songs that are not in the library).
+  final int? rowCount;
+  final Widget Function(int)? rowBuilder;
   final List<Widget> before; // extra slivers between header and list
   final Widget? sortHeader;
   final Widget? empty;
 
   @override
   Widget build(BuildContext context) {
+    final n = rowCount ?? tracks.length;
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(
         120,
@@ -308,21 +458,25 @@ class TrackPage extends StatelessWidget {
       slivers: [
         SliverToBoxAdapter(child: header),
         ...before,
-        if (tracks.isEmpty && empty != null) SliverToBoxAdapter(child: empty!),
-        if (tracks.isNotEmpty) ...[
+        if (n == 0 && empty != null) SliverToBoxAdapter(child: empty!),
+        if (n > 0) ...[
           if (sortHeader != null) SliverToBoxAdapter(child: sortHeader),
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             sliver: SliverFixedExtentList(
               itemExtent: rowHeight,
               delegate: SliverChildBuilderDelegate(
-                (c, i) => TrackRow(
-                  key: ValueKey(tracks[i].path),
-                  track: tracks[i],
-                  index: i,
-                  list: tracks,
-                ),
-                childCount: tracks.length,
+                (c, i) =>
+                    rowBuilder?.call(i) ??
+                    TrackRow(
+                      key: ValueKey(tracks[i].path),
+                      track: tracks[i],
+                      index: i,
+                      list: tracks,
+                      extra: extra == null ? null : () => extra!(tracks[i]),
+                      nowWhenPlaying: nowWhenPlaying,
+                    ),
+                childCount: n,
               ),
             ),
           ),
@@ -961,10 +1115,14 @@ class SimpleListView extends StatelessWidget {
     super.key,
     this.note,
     this.extraActions = const [],
+    this.extra,
+    this.nowWhenPlaying = false,
   });
   final String title, emptyText;
   final List<Track> tracks;
   final IconData icon;
+  final String Function(Track)? extra;
+  final bool nowWhenPlaying;
 
   /// Extra line under the count, e.g. where the list comes from.
   final String? note;
@@ -977,12 +1135,15 @@ class SimpleListView extends StatelessWidget {
       actions: [if (tracks.isNotEmpty) ...playActions(tracks), ...extraActions],
     ),
     tracks: tracks,
+    extra: extra,
+    nowWhenPlaying: nowWhenPlaying,
     empty: EmptyState(icon, title, emptyText),
   );
 }
 
-/// Recently played / Most played. With Last.fm connected (and enabled in Settings) they come from the user's Last.fm
-/// history, matched to files in the library; otherwise from the plays counted locally.
+/// Recently played / Most played. With Last.fm connected (and enabled in Settings) they list everything Last.fm has in
+/// your history, newest / most played first; songs that are in the library play, the others are shown but dimmed. Without
+/// it they list the library files played here, with when (or how often).
 Widget historyPage({required bool recent}) {
   final fm = app.lastfm;
   final title = tr(recent ? 'nav.recent' : 'nav.mostPlayed');
@@ -993,30 +1154,83 @@ Widget historyPage({required bool recent}) {
       recent ? app.lib.recent : app.lib.mostPlayed,
       icon,
       tr('empty.recent'),
+      extra: (t) =>
+          recent ? fmtWhen(t.lastPlayed ?? 0) : count('play', t.plays),
+      nowWhenPlaying: recent,
     );
   }
-  final entries = recent ? fm.recent : fm.top;
-  final tracks = app.lib.matchHistory(entries);
-  final unique = {for (final e in entries) '${e.artist}\t${e.title}'}.length;
-  final note = fm.loadingHistory
-      ? tr('lastfm.history.loading')
+  final items = app.lib.historyItems(recent ? fm.recent : fm.top);
+  final playable = <Track>[];
+  final slot = <String, int>{}; // path → index in [playable]
+  for (final it in items) {
+    final t = it.track;
+    if (t != null && !slot.containsKey(t.path)) {
+      slot[t.path] = playable.length;
+      playable.add(t);
+    }
+  }
+
+  /// "Now" for what Last.fm reports as playing at the last refresh, else the later of Last.fm's time and the local one.
+  String when(FmEntry e, Track? t) {
+    final at = fm.historyAt;
+    if (e.nowPlaying &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 4)) {
+      return tr('when.playingNow');
+    }
+    var ms = e.playedAt == null ? null : e.playedAt! * 1000;
+    final local = t?.lastPlayed;
+    if (local != null && (ms == null || local > ms)) ms = local;
+    return ms == null ? '' : fmtWhen(ms);
+  }
+
+  final tracksText = count('track', items.length);
+  final subtitle = fm.loadingHistory
+      ? '$tracksText · ${tr('lastfm.history.loading')}'
       : fm.historyAt == null
-      ? (fm.lastError ?? tr('lastfm.history.none'))
-      : tr('lastfm.history.note', {'n': tracks.length, 'm': unique});
-  return SimpleListView(
-    title,
-    tracks,
-    icon,
-    tr('lastfm.history.empty'),
-    note: note,
-    extraActions: [
-      OutlinedButton.icon(
-        key: const ValueKey('lastfm-refresh'),
-        onPressed: fm.loadingHistory ? null : fm.refreshHistory,
-        icon: const Icon(Icons.refresh),
-        label: Text(tr('lastfm.history.refresh')),
-      ),
-    ],
+      ? '$tracksText · ${fm.lastError ?? tr('lastfm.history.none')}'
+      : tr('lastfm.history.note', {'tracks': tracksText, 'n': playable.length});
+  return TrackPage(
+    header: PageHeader(
+      title,
+      subtitle: subtitle,
+      actions: [
+        if (playable.isNotEmpty) ...playActions(playable),
+        OutlinedButton.icon(
+          key: const ValueKey('lastfm-refresh'),
+          onPressed: fm.loadingHistory ? null : fm.refreshHistory,
+          icon: const Icon(Icons.refresh),
+          label: Text(tr('lastfm.history.refresh')),
+        ),
+      ],
+    ),
+    tracks: playable,
+    nowWhenPlaying: recent,
+    rowCount: items.length,
+    empty: EmptyState(icon, title, tr('lastfm.history.empty')),
+    rowBuilder: (i) {
+      final e = items[i].entry, t = items[i].track;
+      final String Function()? extra = recent
+          ? () => when(e, t)
+          : e.playcount == null
+          ? null
+          : () => count('play', e.playcount!);
+      return t == null
+          ? FmRow(
+              key: ValueKey('${e.artist}\t${e.title}'),
+              entry: e,
+              extra: extra,
+              nowStyle: recent && e.nowPlaying,
+            )
+          : TrackRow(
+              key: ValueKey('${e.artist}\t${e.title}'),
+              track: t,
+              index: slot[t.path]!,
+              list: playable,
+              extra: extra,
+              nowWhenPlaying: recent,
+            );
+    },
   );
 }
 

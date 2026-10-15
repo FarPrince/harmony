@@ -79,11 +79,33 @@ class FakeLastFm {
                           'name': 'Afterglow',
                           'artist': {'#text': 'Velvet Circuit'},
                           'album': {'#text': 'Night Drive'},
+                          'date': {'uts': '1700000300'},
+                          'image': [
+                            {
+                              '#text': 'https://img.test/34s/a.png',
+                              'size': 'small',
+                            },
+                            {
+                              '#text': 'https://img.test/174s/a.png',
+                              'size': 'large',
+                            },
+                            {
+                              '#text': 'https://img.test/300x300/a.png',
+                              'size': 'extralarge',
+                            },
+                          ],
                         },
                         {
                           'name': 'Low Tide',
                           'artist': {'#text': 'Velvet Circuit'},
                           'album': {'#text': 'Morning Light'},
+                          'date': {'uts': '1700000200'},
+                          'image': [
+                            {
+                              'size': 'large',
+                              '#text': 'https://img.test/174s/2a96cbd8b46e442fc41c2b86b821562f.png',
+                            },
+                          ],
                         },
                       ]
                     : [
@@ -97,6 +119,7 @@ class FakeLastFm {
                           'name': 'Not In Library',
                           'artist': {'#text': 'Nobody'},
                           'album': {'#text': 'X'},
+                          'date': {'uts': '1700000100'},
                         },
                       ],
               },
@@ -109,6 +132,7 @@ class FakeLastFm {
                   {
                     'name': 'Low Tide',
                     'playcount': '120',
+                    'duration': '245',
                     'artist': {'name': 'Aurora Fields'},
                   },
                   {
@@ -323,21 +347,45 @@ void main() {
     );
   });
 
-  test('history: recent + top tracks are paged, cached, and matched to the library', () async {
+  test('history: recent + top tracks are paged, cached, and every entry is kept (matched to the library where possible)', () async {
     await connect();
     await fm.refreshHistory();
     expect(fm.recent.map((e) => e.title), [
+      'Playing now',
       'Afterglow',
       'Low Tide',
       'Afterglow',
       'Not In Library',
-    ], reason: 'now-playing entry skipped, both pages read');
+    ], reason: 'now-playing entry included, both pages read');
     expect(fm.top.map((e) => [e.title, e.playcount]), [
       ['Low Tide', 120],
       ['Afterglow', 80],
     ]);
     expect(api.of('user.getRecentTracks').map((c) => c['page']), ['1', '2']);
     expect(api.of('user.getRecentTracks').first['user'], 'bob');
+
+    // what Last.fm says about each entry is kept
+    final now = fm.recent.first;
+    expect(now.nowPlaying, isTrue);
+    expect(
+      now.playedAt,
+      fm.historyAt!.millisecondsSinceEpoch ~/ 1000,
+      reason: 'no timestamp from Last.fm: dated with the refresh',
+    );
+    final glow = fm.recent[1];
+    expect(glow.playedAt, 1700000300);
+    expect(glow.album, 'Night Drive');
+    expect(
+      glow.image,
+      'https://img.test/174s/a.png',
+      reason: 'the "large" picture',
+    );
+    expect(
+      fm.recent[2].image,
+      isNull,
+      reason: "Last.fm's grey placeholder is not a picture",
+    );
+    expect(fm.top.first.duration, 245);
 
     lib.tracks.addAll([
       fakeTrack('Afterglow', artist: 'Velvet Circuit', album: 'Night Drive'),
@@ -348,22 +396,108 @@ void main() {
       ),
       fakeTrack('Other', artist: 'Someone'),
     ]);
-    expect(lib.matchHistory(fm.recent).map((t) => t.title), [
+    final recent = lib.historyItems(fm.recent);
+    expect(recent.map((i) => i.entry.title), [
+      'Playing now',
       'Afterglow',
       'Low Tide',
-    ], reason: 'deduped, order kept, unknown skipped');
-    expect(lib.matchHistory(fm.top).map((t) => t.title), [
+      'Not In Library',
+    ], reason: 'every entry, the same song once, order kept');
+    expect(recent.map((i) => i.track?.title), [
+      null,
+      'Afterglow',
+      'Low Tide',
+      null,
+    ], reason: 'the library file where there is one');
+    expect(lib.historyItems(fm.top).map((i) => i.track?.title), [
       'Low Tide',
       'Afterglow',
     ]);
 
-    // survives a restart
+    // survives a restart, with the details
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final again = LastFm(lib, baseUrl: api.base);
     await again.loadCachedHistory();
     expect(again.top.length, 2);
-    expect(again.recent.length, 4);
+    expect(again.recent.length, 5);
+    expect(again.recent[1].playedAt, 1700000300);
+    expect(again.recent[1].image, 'https://img.test/174s/a.png');
+    expect(again.top.first.duration, 245);
+    expect(
+      again.recent.first.nowPlaying,
+      isFalse,
+      reason: 'only a time after a restart',
+    );
+    expect(again.recent.first.playedAt, isNotNull);
+    expect(again.topAt, isNotNull);
     again.dispose();
+  });
+
+  test('history: songs match without the "(From …)" / "[…]" / "- Remastered" notes, and across artist tags', () {
+    lib.tracks.addAll([
+      fakeTrack('Radhimaa', artist: 'Sooraj; Think Indie'),
+      fakeTrack('Pattampoochi', artist: 'Vishwanath'),
+      fakeTrack('Blue Hour - Remastered 2011', artist: 'Aurora Fields'),
+      fakeTrack('Same Title', artist: 'Right Artist'),
+    ]);
+    String? hit(String artist, String title) =>
+        lib.historyItems([FmEntry(artist, title)]).single.track?.title;
+    expect(hit('Sooraj', 'Radhimaa (From "Think Indie")'), 'Radhimaa');
+    expect(hit('Think Indie', 'Radhimaa'), 'Radhimaa');
+    expect(
+      hit('Vishwanath', 'Pattampoochi (From "Vishwanath & Sons")(Tamil)'),
+      'Pattampoochi',
+    );
+    expect(
+      hit('Aurora Fields', 'Blue Hour [Live]'),
+      'Blue Hour - Remastered 2011',
+    );
+    expect(
+      hit('Wrong Artist', 'Same Title'),
+      isNull,
+      reason: 'the artist has to fit too',
+    );
+    expect(hit('Nobody', 'Nothing'), isNull);
+    // two Last.fm entries for the one file are two rows
+    expect(
+      lib
+          .historyItems([
+            const FmEntry('Sooraj', 'Radhimaa'),
+            const FmEntry('Sooraj', 'Radhimaa (From "Think Indie")'),
+          ])
+          .map((i) => i.track?.title),
+      ['Radhimaa', 'Radhimaa'],
+    );
+  });
+
+  test('history: the Recently played page can refresh just the recent list, only when it is older than asked', () async {
+    await connect();
+    await fm.refreshHistory();
+    api.calls.clear();
+    await fm.refreshHistoryIfStale(
+      maxAge: const Duration(seconds: 30),
+      recentOnly: true,
+    );
+    expect(api.calls, isEmpty, reason: 'fresh');
+    fm.historyAt = DateTime.now().subtract(const Duration(minutes: 2));
+    await fm.refreshHistoryIfStale(
+      maxAge: const Duration(seconds: 30),
+      recentOnly: true,
+    );
+    expect(api.of('user.getRecentTracks'), isNotEmpty);
+    expect(
+      api.of('user.getTopTracks'),
+      isEmpty,
+      reason: 'the top list is left alone',
+    );
+    expect(fm.top.length, 2);
+    // the top list has its own age
+    api.calls.clear();
+    await fm.refreshHistoryIfStale();
+    expect(api.calls, isEmpty, reason: 'top list is only minutes old');
+    fm.topAt = DateTime.now().subtract(const Duration(minutes: 10));
+    await fm.refreshHistoryIfStale();
+    expect(api.of('user.getTopTracks'), isNotEmpty);
   });
 
   test('history is only fetched when connected and enabled', () async {

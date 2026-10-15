@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.0.0}
+%{!?harmony_version:%global harmony_version 1.0.1}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,5 +50,10 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Fri Oct 16 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.0.1-1
+- Last.fm: the Connect button now enables as soon as both the API key and the shared secret are entered, and both are saved as you type (it stayed disabled before)
+- Recently played and Most played with Last.fm: every entry from Last.fm is listed, also songs that are not in the library (shown with a cloud icon), with when it was played (Now, 3 min ago, ...), play counts, album, length and cover; looser title matching; the pages refresh sooner
+- Without Last.fm those pages list local files with when they were played and how many times
+
 * Thu Oct 15 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.0.0-1
 - First release
