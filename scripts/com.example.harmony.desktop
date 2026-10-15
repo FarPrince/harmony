@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harmony
+Comment=Music player
+Exec=@INSTALL_DIR@/harmony
+Icon=harmony
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/mp4;audio/x-wav;
+StartupWMClass=com.example.harmony

@@ -1,0 +1,54 @@
+# Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
+# The bundle is built before rpmbuild runs; this spec only installs it.
+%{!?harmony_version:%global harmony_version 1.0.0}
+
+# The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
+%global debug_package %{nil}
+%global __strip /bin/true
+%global _build_id_links none
+%global __brp_check_rpaths %{nil}
+# The libraries next to the executable are private: do not advertise them, and do not require them from the system.
+%global __provides_exclude_from ^%{_libdir}/harmony/.*$
+%global __requires_exclude ^lib(flutter_linux_gtk|app|dartjni|media_kit_libs_linux_plugin)\\.so
+
+Name:           harmony
+Version:        %{harmony_version}
+Release:        1%{?dist}
+Summary:        Local music player with synced lyrics and a Material 3 Expressive look
+# No license has been chosen for this project yet: all rights reserved.
+License:        LicenseRef-Proprietary
+URL:            https://github.com/FarPrince/harmony
+Source0:        %{name}-%{version}-linux-x64.tar.gz
+ExclusiveArch:  x86_64
+
+Requires:       mpv-libs
+Requires:       gtk3
+Requires:       hicolor-icon-theme
+
+%description
+Harmony is a Linux desktop music player written with Flutter. It plays your local library with libmpv, shows synced
+lyrics, follows the desktop accent color, supports MPRIS media keys and optional Last.fm scrobbling, and uses a
+Material 3 Expressive design.
+
+%prep
+%setup -q -n %{name}-%{version}
+
+%install
+install -d %{buildroot}%{_libdir}/harmony %{buildroot}%{_bindir} \
+  %{buildroot}%{_datadir}/applications %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
+cp -a bundle/. %{buildroot}%{_libdir}/harmony/
+ln -s ../%{_lib}/harmony/harmony %{buildroot}%{_bindir}/harmony
+# The icon is the SVG only: KDE picks a sized PNG over the SVG, and only the SVG follows the system accent color.
+install -m 0644 harmony.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/harmony.svg
+sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
+  > %{buildroot}%{_datadir}/applications/com.example.harmony.desktop
+
+%files
+%{_libdir}/harmony/
+%{_bindir}/harmony
+%{_datadir}/applications/com.example.harmony.desktop
+%{_datadir}/icons/hicolor/scalable/apps/harmony.svg
+
+%changelog
+* Thu Oct 15 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.0.0-1
+- First release
