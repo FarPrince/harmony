@@ -84,10 +84,11 @@ They are ignored while you type in a field or a dialog is open.
 export PATH=$HOME/development/flutter/bin:$PATH
 dart format lib test integration_test test_driver
 flutter analyze
-dbus-run-session -- flutter test         # 171 tests
+scripts/with-private-bus.sh flutter test   # 171 tests
 ```
 
-- Run the tests inside `dbus-run-session`: the MPRIS, portal and accent tests talk to a real D-Bus session. They must never run on your own session bus, or the real file chooser would open on your screen (those tests skip themselves without a private bus).
+- Run the tests inside a private D-Bus session: the MPRIS, portal and accent tests talk to a real D-Bus session. They must never run on your own session bus, or the real file chooser would open on your screen (those tests skip themselves without a private bus). `scripts/with-private-bus.sh COMMAND` is `dbus-run-session -- COMMAND` plus a cleanup step: `dbus-run-session` stops only the bus, so the services it started (`ksecretd`, `xdg-desktop-portal`) keep running and every plain run leaves a couple behind (about 25 MB each; a day of test runs piled up to over 100 of them). The script stops everything that carries the session's bus address when the command ends, and nothing else. `scripts/perf.sh` uses it too.
+  If you ran plain `dbus-run-session` anyway, look for stray `ksecretd` and `xdg-desktop-portal` processes started long after your login (`ps -eo pid,etimes,comm | grep -E 'ksecretd|xdg-desktop'`), whose environment (`tr '\0' '\n' < /proc/PID/environ | grep DBUS_SESSION`) shows a `/tmp/dbus-…` address instead of your normal `/run/user/<uid>/bus`.
 - Some tests copy a small sample library. `scripts/gen-test-music.sh` creates it in `./test-music` the first time it is needed (it needs `ffmpeg`).
 - Two real-D-Bus tests (the file chooser and the accent portal) can fail under the load of a full parallel run, for example with "Too many open files" when the inotify instance limit (`fs.inotify.max_user_instances`, 128 by default) is used up next to a busy desktop. They pass when run alone; `flutter test --concurrency=3` keeps a full run clean.
 
