@@ -78,15 +78,6 @@ class _LastFmDetailsDialogState extends State<LastFmDetailsDialog> {
   /// Null result: there is no album to show (a track that Last.fm knows no album for).
   Future<FmDetails?>? _album;
 
-  /// The list that has replaced the sections (an artist's top tracks, an album's track list ...), if one is shown.
-  _Sub? _sub;
-  Future<List<FmItem>>? _subItems;
-
-  void _openSub(_Sub s) => setState(() {
-    _sub = s;
-    _subItems = s.load()..ignore(); // an error is shown by the list
-  });
-
   @override
   void initState() {
     super.initState();
@@ -130,7 +121,6 @@ class _LastFmDetailsDialogState extends State<LastFmDetailsDialog> {
     final cs = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
     final knownAlbum = widget.album != null && widget.album!.isNotEmpty;
-    final sub = _sub;
     return Dialog(
       key: const ValueKey('fminfo-dialog'),
       insetPadding: const EdgeInsets.all(24),
@@ -144,19 +134,12 @@ class _LastFmDetailsDialogState extends State<LastFmDetailsDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(sub == null ? 24 : 8, 12, 8, 0),
+              padding: const EdgeInsets.fromLTRB(24, 12, 8, 0),
               child: Row(
                 children: [
-                  if (sub != null)
-                    IconButton(
-                      key: const ValueKey('fminfo-back'),
-                      tooltip: tr('common.back'),
-                      icon: const Icon(Icons.arrow_back),
-                      onPressed: () => setState(() => _sub = null),
-                    ),
                   Expanded(
                     child: Text(
-                      sub?.title ?? tr('fminfo.title'),
+                      tr('fminfo.title'),
                       key: const ValueKey('fminfo-title'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -173,64 +156,54 @@ class _LastFmDetailsDialogState extends State<LastFmDetailsDialog> {
               ),
             ),
             Flexible(
-              child: sub != null
-                  ? _SubList(
-                      key: ValueKey('fminfo-sub-${sub.kind.name}'),
-                      sub: sub,
-                      future: _subItems!,
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                children: [
+                  if (_track != null)
+                    _SectionLoader(
+                      kind: FmKind.track,
+                      sectionKey: const ValueKey('fminfo-track'),
+                      name: widget.track!,
                       artist: widget.artist,
-                      onRetry: () => _openSub(sub),
-                    )
-                  : ListView(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                      children: [
-                        if (_track != null)
-                          _SectionLoader(
-                            kind: FmKind.track,
-                            sectionKey: const ValueKey('fminfo-track'),
-                            name: widget.track!,
-                            artist: widget.artist,
-                            future: _track!,
-                            onRetry: () => setState(() {
-                              _loadTrack();
-                              _loadAlbum();
-                            }),
-                          ),
-                        _SectionLoader(
-                          kind: FmKind.artist,
-                          sectionKey: const ValueKey('fminfo-artist'),
-                          name: widget.artist,
-                          artist: widget.artist,
-                          future: _artist,
-                          onRetry: () => setState(_loadArtist),
-                          onSub: _openSub,
-                        ),
-                        if (_album != null)
-                          _SectionLoader(
-                            kind: FmKind.album,
-                            sectionKey: const ValueKey('fminfo-album'),
-                            name: knownAlbum ? widget.album! : '',
-                            artist: widget.artist,
-                            future: _album!,
-                            // a track's album has no section until Last.fm has said which album it is
-                            hideWhileLoading: !knownAlbum,
-                            onRetry: () => setState(_loadAlbum),
-                            onSub: _openSub,
-                          ),
-                        if (!fm.connected)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                            child: Text(
-                              tr('fminfo.notConnected'),
-                              style: TextStyle(
-                                color: cs.onSurfaceVariant,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                      ],
+                      future: _track!,
+                      onRetry: () => setState(() {
+                        _loadTrack();
+                        _loadAlbum();
+                      }),
                     ),
+                  _SectionLoader(
+                    kind: FmKind.artist,
+                    sectionKey: const ValueKey('fminfo-artist'),
+                    name: widget.artist,
+                    artist: widget.artist,
+                    future: _artist,
+                    onRetry: () => setState(_loadArtist),
+                  ),
+                  if (_album != null)
+                    _SectionLoader(
+                      kind: FmKind.album,
+                      sectionKey: const ValueKey('fminfo-album'),
+                      name: knownAlbum ? widget.album! : '',
+                      artist: widget.artist,
+                      future: _album!,
+                      // a track's album has no section until Last.fm has said which album it is
+                      hideWhileLoading: !knownAlbum,
+                      onRetry: () => setState(_loadAlbum),
+                    ),
+                  if (!fm.connected)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                      child: Text(
+                        tr('fminfo.notConnected'),
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -248,7 +221,6 @@ class _SectionLoader extends StatelessWidget {
     required this.artist,
     required this.future,
     required this.onRetry,
-    this.onSub,
     this.hideWhileLoading = false,
   });
   final FmKind kind;
@@ -257,8 +229,6 @@ class _SectionLoader extends StatelessWidget {
   final Future<FmDetails?> future;
   final VoidCallback onRetry;
 
-  /// Shows a list in place of the sections (the buttons of an artist or an album).
-  final void Function(_Sub)? onSub;
   final bool hideWhileLoading;
 
   @override
@@ -280,7 +250,6 @@ class _SectionLoader extends StatelessWidget {
         loading: loading,
         error: snap.hasError ? _errorText(snap.error!) : null,
         onRetry: onRetry,
-        onSub: onSub,
       );
     },
   );
@@ -303,7 +272,6 @@ class _InfoSection extends StatefulWidget {
     required this.loading,
     required this.error,
     required this.onRetry,
-    this.onSub,
   });
   final FmKind kind;
   final String name, artist;
@@ -311,7 +279,6 @@ class _InfoSection extends StatefulWidget {
   final bool loading;
   final String? error;
   final VoidCallback onRetry;
-  final void Function(_Sub)? onSub;
 
   @override
   State<_InfoSection> createState() => _InfoSectionState();
@@ -339,75 +306,72 @@ class _InfoSectionState extends State<_InfoSection> {
     app.search(q);
   }
 
-  /// The buttons that open a list in place of the sections.
+  /// The button that opens the lists of an artist (one popup, a tab each) or of an album (its track list).
   Widget _listButtons(FmDetails det) {
     final name = det.name.isNotEmpty ? det.name : widget.name;
-    Widget button(String key, IconData icon, String label, _Sub sub) =>
-        OutlinedButton.icon(
-          key: ValueKey(key),
-          onPressed: widget.onSub == null ? null : () => widget.onSub!(sub),
-          icon: Icon(icon, size: 18),
-          label: Text(label),
-        );
-    String titled(String what) =>
-        tr('fminfo.sub.title', {'what': what, 'name': name});
     final lf = app.lastfm;
-    final buttons = switch (widget.kind) {
-      FmKind.artist => [
-        button(
-          'fminfo-toptracks',
-          Icons.music_note,
-          tr('fminfo.topTracks'),
+    Widget button(
+      String key,
+      IconData icon,
+      String label,
+      List<_Sub> lists, {
+      String? artist,
+    }) => OutlinedButton.icon(
+      key: ValueKey(key),
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (_) => _ListsDialog(
+          title: name,
+          artist: artist ?? widget.artist,
+          lists: lists,
+        ),
+      ),
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+    );
+    final Widget? b = switch (widget.kind) {
+      FmKind.artist => button(
+        'fminfo-explore',
+        Icons.library_music_outlined,
+        tr('fminfo.explore'),
+        [
           _Sub(
             _SubKind.topTracks,
-            titled(tr('fminfo.topTracks')),
+            tr('fminfo.topTracks'),
             () => lf.artistTopTracks(name),
           ),
-        ),
-        button(
-          'fminfo-topalbums',
-          Icons.album,
-          tr('fminfo.topAlbums'),
           _Sub(
             _SubKind.topAlbums,
-            titled(tr('fminfo.topAlbums')),
+            tr('fminfo.topAlbums'),
             () => lf.artistTopAlbums(name),
           ),
-        ),
-        button(
-          'fminfo-similar',
-          Icons.groups_outlined,
-          tr('fminfo.similar'),
           _Sub(
             _SubKind.similar,
-            titled(tr('fminfo.similar')),
+            tr('fminfo.similar'),
             () => lf.similarArtists(name),
           ),
-        ),
-      ],
-      FmKind.album =>
-        det.tracks.isEmpty
-            ? const <Widget>[]
-            : [
-                button(
-                  'fminfo-tracklist',
-                  Icons.format_list_numbered,
-                  tr('fminfo.trackList'),
-                  _Sub(
-                    _SubKind.trackList,
-                    titled(tr('fminfo.trackList')),
-                    () async => det.tracks,
-                    artist: det.artist.isNotEmpty ? det.artist : widget.artist,
-                    album: title,
-                  ),
-                ),
-              ],
-      FmKind.track => const <Widget>[],
+        ],
+      ),
+      FmKind.album when det.tracks.isNotEmpty => button(
+        'fminfo-tracklist',
+        Icons.format_list_numbered,
+        tr('fminfo.trackList'),
+        [
+          _Sub(
+            _SubKind.trackList,
+            tr('fminfo.trackList'),
+            () async => det.tracks,
+            artist: det.artist.isNotEmpty ? det.artist : widget.artist,
+            album: title,
+          ),
+        ],
+      ),
+      _ => null,
     };
-    if (buttons.isEmpty) return const SizedBox.shrink();
+    if (b == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 8),
-      child: Wrap(spacing: 8, runSpacing: 8, children: buttons),
+      child: Align(alignment: Alignment.centerLeft, child: b),
     );
   }
 
@@ -726,7 +690,7 @@ class _CollapseState extends State<_Collapse>
         ? const SizedBox(width: double.infinity)
         : SizeTransition(
             sizeFactor: _size,
-            axisAlignment: -1,
+            alignment: Alignment.topCenter,
             child: FadeTransition(opacity: _c, child: widget.child),
           ),
   );
@@ -794,15 +758,126 @@ class _FoldingTextState extends State<_FoldingText> {
 
 enum _SubKind { topTracks, topAlbums, similar, trackList }
 
-/// A list shown in place of the sections: what it is, its title, and how to get it.
+/// One list of a [_ListsDialog]: what it is, the name of its tab, and how to get it.
 class _Sub {
-  _Sub(this.kind, this.title, this.load, {this.artist = '', this.album = ''});
+  _Sub(this.kind, this.label, this.load, {this.artist = '', this.album = ''});
   final _SubKind kind;
-  final String title;
+  final String label;
   final Future<List<FmItem>> Function() load;
 
   /// Who made the tracks of an album list (a track's own artist is used when Last.fm names one), and which album it is.
   final String artist, album;
+}
+
+/// A second popup over the details with the lists of an artist or an album: one tab for each list (no tabs when there
+/// is only one). A list is fetched when its tab is first shown and kept; a row opens the Last.fm details of it.
+class _ListsDialog extends StatefulWidget {
+  const _ListsDialog({
+    required this.title,
+    required this.artist,
+    required this.lists,
+  });
+  final String title, artist;
+  final List<_Sub> lists;
+
+  @override
+  State<_ListsDialog> createState() => _ListsDialogState();
+}
+
+class _ListsDialogState extends State<_ListsDialog> {
+  int _tab = 0;
+  final _loaded = <int, Future<List<FmItem>>>{};
+
+  Future<List<FmItem>> _items(int i) =>
+      _loaded[i] ??= widget.lists[i].load()
+        ..ignore(); // the list shows an error
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final tabs = widget.lists.length > 1;
+    final sub = widget.lists[_tab];
+    final list = _SubList(
+      key: ValueKey('fminfo-sub-${sub.kind.name}'),
+      sub: sub,
+      future: _items(_tab),
+      artist: widget.artist,
+      onRetry: () => setState(() {
+        _loaded.remove(_tab);
+      }),
+    );
+    // with tabs the popup keeps its size while the lists change, so the buttons do not jump
+    final maxHeight = size.height * .88;
+    return Dialog(
+      key: const ValueKey('fminfo-lists-dialog'),
+      insetPadding: const EdgeInsets.all(24),
+      shape: Shapes.rect(Shapes.xl),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 520, maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      key: const ValueKey('fminfo-lists-title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('fminfo-lists-close'),
+                    tooltip: tr('common.close'),
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            if (tabs)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConnectedButtonGroup<int>(
+                    key: const ValueKey('fminfo-lists-tabs'),
+                    height: 40,
+                    segments: [
+                      for (final (i, l) in widget.lists.indexed)
+                        GroupSegment(i, l.label),
+                    ],
+                    selected: _tab,
+                    onChanged: (i) => setState(() => _tab = i),
+                  ),
+                ),
+              ),
+            if (tabs)
+              SizedBox(
+                height: (maxHeight - 130).clamp(160.0, 520.0),
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  // the lists start at the top, not in the middle
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previous, ?current],
+                  ),
+                  child: list,
+                ),
+              )
+            else
+              Flexible(child: list),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// The entries of [sub] as rows (loading, an error with "Try again", or the list); a row opens the Last.fm details of it.

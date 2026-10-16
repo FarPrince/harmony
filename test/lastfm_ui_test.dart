@@ -1694,130 +1694,118 @@ void main() {
     );
 
     testWidgets(
-      'there is no love button; the artist offers its top tracks, top albums and similar artists, each a list that goes back',
+      'there is no love button; the artist has one button for its top tracks, top albums and similar artists, which opens a popup with a tab for each',
       (tester) async {
         final (_, fm) = await boot(tester, tracks: tracks, height: 1400);
         await openFromMenu(tester);
         expect(key('fminfo-love'), findsNothing);
         expect(find.byIcon(Icons.favorite_border), findsNothing);
         expect(find.byIcon(Icons.favorite), findsNothing);
+        expect(key('fminfo-explore'), findsOneWidget);
         for (final k in ['toptracks', 'topalbums', 'similar']) {
-          expect(key('fminfo-$k'), findsOneWidget, reason: k);
+          expect(
+            key('fminfo-$k'),
+            findsNothing,
+            reason: 'not a button each: $k',
+          );
         }
         expect(
           key('fminfo-tracklist'),
           findsOneWidget,
           reason: 'the album has its track list',
         );
+        expect(key('fminfo-lists-dialog'), findsNothing);
 
-        // top tracks: rank, name, scrobbles; a row opens the details of the track, on top of this one
-        await tester.ensureVisible(key('fminfo-toptracks'));
-        await tester.tap(key('fminfo-toptracks'));
+        int calls(String call) => fm.calls.where((c) => c == call).length;
+        Finder tab(String label) => find.descendant(
+          of: key('fminfo-lists-tabs'),
+          matching: find.text(label),
+        );
+        Finder row(int i, String text) => find.descendant(
+          of: key('fminfo-sub-row-$i'),
+          matching: find.text(text),
+        );
+
+        // the button opens another popup over the details, on the top tracks
+        await tester.ensureVisible(key('fminfo-explore'));
+        await tester.tap(key('fminfo-explore'));
         await flush(tester);
-        expect(fm.calls, contains('toptracks:Olivia Rodrigo'));
+        expect(key('fminfo-lists-dialog'), findsOneWidget);
         expect(
-          tester.widget<Text>(key('fminfo-title')).data,
-          'Top tracks · Olivia Rodrigo',
-        );
-        expect(
-          key('fminfo-artist'),
-          findsNothing,
-          reason: 'the list took its place',
-        );
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-0'),
-            matching: find.text('Big Hit'),
-          ),
+          key('fminfo-dialog'),
           findsOneWidget,
+          reason: 'the details are still there underneath',
         );
         expect(
-          find.descendant(
-            of: key('fminfo-sub-row-0'),
-            matching: find.text('5,000,000 scrobbles'),
-          ),
-          findsOneWidget,
+          tester.widget<Text>(key('fminfo-lists-title')).data,
+          'Olivia Rodrigo',
         );
+        expect(tab('Top tracks'), findsOneWidget);
+        expect(tab('Top albums'), findsOneWidget);
+        expect(tab('Similar artists'), findsOneWidget);
+        expect(calls('toptracks:Olivia Rodrigo'), 1);
         expect(
-          find.descendant(
-            of: key('fminfo-sub-row-0'),
-            matching: find.text('120,000 listeners'),
-          ),
-          findsOneWidget,
+          calls('topalbums:Olivia Rodrigo'),
+          0,
+          reason: 'a tab is fetched when it is first shown',
         );
+        expect(row(0, 'Big Hit'), findsOneWidget);
+        expect(row(0, '5,000,000 scrobbles'), findsOneWidget);
+        expect(row(0, '120,000 listeners'), findsOneWidget);
+
+        // a row opens the details of the track, on top of the popup
         await tester.tap(key('fminfo-sub-row-1'));
         await flush(tester);
         expect(fm.calls, contains('track:Olivia Rodrigo|Deep Cut'));
         expect(find.byKey(const ValueKey('fminfo-dialog')), findsNWidgets(2));
         await tester.tap(key('fminfo-close').last);
         await flush(tester);
-        expect(find.byKey(const ValueKey('fminfo-dialog')), findsOneWidget);
         expect(
           key('fminfo-sub-row-0'),
           findsOneWidget,
           reason: 'back on the list',
         );
-
-        // the arrow goes back to the sections
-        await tester.tap(key('fminfo-back'));
-        await flush(tester);
-        expect(key('fminfo-artist'), findsOneWidget);
-        expect(
-          tester.widget<Text>(key('fminfo-title')).data,
-          'Last.fm details',
-        );
+        expect(key('fminfo-lists-dialog'), findsOneWidget);
 
         // top albums
-        await tester.ensureVisible(key('fminfo-topalbums'));
-        await tester.tap(key('fminfo-topalbums'));
+        await tester.tap(tab('Top albums'));
         await flush(tester);
-        expect(fm.calls, contains('topalbums:Olivia Rodrigo'));
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-1'),
-            matching: find.text('SOUR'),
-          ),
-          findsOneWidget,
-        );
+        expect(calls('topalbums:Olivia Rodrigo'), 1);
+        expect(row(1, 'SOUR'), findsOneWidget);
         await tester.tap(key('fminfo-sub-row-1'));
         await flush(tester);
         expect(fm.calls, contains('album:Olivia Rodrigo|SOUR'));
         await tester.tap(key('fminfo-close').last);
         await flush(tester);
-        await tester.tap(key('fminfo-back'));
-        await flush(tester);
 
         // similar artists: with how alike they are
-        await tester.ensureVisible(key('fminfo-similar'));
-        await tester.tap(key('fminfo-similar'));
+        await tester.tap(tab('Similar artists'));
         await flush(tester);
-        expect(fm.calls, contains('similar:Olivia Rodrigo'));
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-0'),
-            matching: find.text('100% match'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-1'),
-            matching: find.text('62% match'),
-          ),
-          findsOneWidget,
-        );
+        expect(calls('similar:Olivia Rodrigo'), 1);
+        expect(row(0, '100% match'), findsOneWidget);
+        expect(row(1, '62% match'), findsOneWidget);
         await tester.tap(key('fminfo-sub-row-1'));
         await flush(tester);
         expect(fm.calls, contains('artist:Conan Gray'));
         await tester.tap(key('fminfo-close').last);
         await flush(tester);
-        await tester.tap(key('fminfo-back'));
+
+        // going back to a tab shows what was fetched, without asking again
+        await tester.tap(tab('Top tracks'));
         await flush(tester);
+        expect(row(0, 'Big Hit'), findsOneWidget);
+        expect(calls('toptracks:Olivia Rodrigo'), 1);
+
+        // the cross closes the popup, not the details
+        await tester.tap(key('fminfo-lists-close'));
+        await flush(tester);
+        expect(key('fminfo-lists-dialog'), findsNothing);
+        expect(key('fminfo-dialog'), findsOneWidget);
 
         // a list that fails says why, and tries again
         fm.listError = LastFmException(8, 'Operation failed');
-        await tester.ensureVisible(key('fminfo-toptracks'));
-        await tester.tap(key('fminfo-toptracks'));
+        await tester.ensureVisible(key('fminfo-explore'));
+        await tester.tap(key('fminfo-explore'));
         await flush(tester);
         expect(
           tester.widget<Text>(key('fminfo-sub-error')).data,
@@ -1828,49 +1816,56 @@ void main() {
         await flush(tester);
         expect(key('fminfo-sub-error'), findsNothing);
         expect(key('fminfo-sub-row-0'), findsOneWidget);
+        await tester.tap(key('fminfo-lists-close'));
+        await flush(tester);
         await tester.tap(key('fminfo-close'));
         await settle(tester);
       },
     );
 
+    testWidgets('the popup keeps its size while the tab changes', (
+      tester,
+    ) async {
+      await boot(tester, tracks: tracks, height: 1400);
+      await openFromMenu(tester);
+      await tester.ensureVisible(key('fminfo-explore'));
+      await tester.tap(key('fminfo-explore'));
+      await flush(tester);
+      final tracksSize = tester.getSize(key('fminfo-lists-dialog'));
+      await tester.tap(
+        find.descendant(
+          of: key('fminfo-lists-tabs'),
+          matching: find.text('Similar artists'),
+        ),
+      );
+      await flush(tester);
+      expect(tester.getSize(key('fminfo-lists-dialog')), tracksSize);
+      await tester.tap(key('fminfo-lists-close'));
+      await flush(tester);
+      await tester.tap(key('fminfo-close'));
+      await settle(tester);
+    });
+
     testWidgets(
-      'the album offers its track list with the length of each track and the total',
+      'the album has one button for its track list, in a popup without tabs, with the length of each track and the total',
       (tester) async {
         final (_, fm) = await boot(tester, tracks: tracks, height: 1400);
         await openFromMenu(tester);
         await tester.ensureVisible(key('fminfo-tracklist'));
         await tester.tap(key('fminfo-tracklist'));
         await flush(tester);
-        expect(
-          tester.widget<Text>(key('fminfo-title')).data,
-          'Track list · GUTS',
+        expect(key('fminfo-lists-dialog'), findsOneWidget);
+        expect(key('fminfo-lists-tabs'), findsNothing);
+        expect(tester.widget<Text>(key('fminfo-lists-title')).data, 'GUTS');
+        Finder row(int i, String text) => find.descendant(
+          of: key('fminfo-sub-row-$i'),
+          matching: find.text(text),
         );
+        expect(row(0, 'all-american bitch'), findsOneWidget);
+        expect(row(0, '2:45'), findsOneWidget);
+        expect(row(1, '3:04'), findsOneWidget);
         expect(
-          find.descendant(
-            of: key('fminfo-sub-row-0'),
-            matching: find.text('all-american bitch'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-0'),
-            matching: find.text('2:45'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-1'),
-            matching: find.text('3:04'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: key('fminfo-sub-row-2'),
-            matching: find.text('3:39'),
-          ),
+          row(2, '3:39'),
           findsOneWidget,
           reason: 'Last.fm does not know how long it is, the library does',
         );
@@ -1884,7 +1879,7 @@ void main() {
         expect(fm.calls, contains('track:Olivia Rodrigo|bad idea right?'));
         await tester.tap(key('fminfo-close').last);
         await flush(tester);
-        await tester.tap(key('fminfo-back'));
+        await tester.tap(key('fminfo-lists-close'));
         await flush(tester);
         await tester.tap(key('fminfo-close'));
         await settle(tester);
