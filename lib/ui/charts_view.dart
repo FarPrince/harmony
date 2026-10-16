@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
@@ -14,7 +16,15 @@ import 'report_view.dart';
 import 'views.dart';
 import 'widgets.dart';
 
-const double _chartRowHeight = 64, _panelRowHeight = 60;
+const double _panelRowHeight = 60;
+
+/// The header of a chart's card (see [_CardHeader]) has this height whether it has one line of text or two, so the card of
+/// a panel and the card of the chart on the whole page are laid out alike.
+const double _cardHeaderHeight = 60;
+
+/// The height of the card of a panel; the card of a chart on the whole page is at least this tall.
+double _cardHeight(BuildContext context) =>
+    (MediaQuery.sizeOf(context).height - 260).clamp(380.0, 640.0);
 
 /// Below this width the three charts sit one above the other, and the graph and the tags too.
 const double _wideCharts = 1000;
@@ -358,15 +368,7 @@ class ChartsView extends StatelessWidget {
           child: _Panels(ch: ch, locals: locals),
         ),
       ),
-      _ => SliverMainAxisGroup(
-        slivers: _fullList(
-          context,
-          ch,
-          ch.fullKind!,
-          locals[ch.fullKind!]!,
-          cs,
-        ),
-      ),
+      _ => _fullChart(context, ch, ch.fullKind!, locals[ch.fullKind!]!, cs),
     };
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(120),
@@ -402,8 +404,10 @@ class ChartsView extends StatelessWidget {
     );
   }
 
-  /// One chart on the whole page.
-  List<Widget> _fullList(
+  /// One chart on the whole page: the card of its panel, as wide as the page and as tall as its rows. It looks as the panel
+  /// does once it has grown to the full width, so the page does not change when the panel hands over to it (or it to the
+  /// panel when the chart is closed).
+  Widget _fullChart(
     BuildContext context,
     ChartsController ch,
     ChartKind kind,
@@ -413,118 +417,97 @@ class ChartsView extends StatelessWidget {
     final data = ch.chartOf(kind);
     final rows = data?.rows ?? const <ChartRow>[];
     final top = rows.fold<int>(0, (m, r) => r.playcount > m ? r.playcount : m);
-    final error = ch.chartErrorOf(kind);
-    final summary = [
-      if (data?.unique != null) _uniqueText(kind, data!.unique!),
-      if (data != null && data.compared)
-        tr('charts.compared', {
+    final (head, tail) = _chartSummary(ch, kind, data);
+    final height = _cardHeight(context);
+    // a card with few rows is as tall as a panel anyway
+    final spare =
+        (height - _cardHeaderHeight - rows.length * _panelRowHeight - 8).clamp(
+          0.0,
+          height,
+        );
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      sliver: DecoratedSliver(
+        key: ValueKey('chart-card-${kind.name}'),
+        decoration: ShapeDecoration(
+          color: cs.surfaceContainer,
+          shape: Shapes.rect(Shapes.xl),
+        ),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: _CardHeader(
+                key: const ValueKey('charts-back'),
+                kind: kind,
+                head: head,
+                tail: tail,
+                tailOpacity: 1,
+                expanded: true,
+                tooltip: tr('charts.back'),
+                summaryKey: const ValueKey('charts-summary'),
+                onTap: () => ch.select(mode: ChartsMode.all, quick: true),
+              ),
+            ),
+            if (rows.isEmpty)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: height - _cardHeaderHeight,
+                  child: _PanelNote(
+                    noteKey: const ValueKey('chart-note'),
+                    loading: ch.chartLoadingOf(kind),
+                    error: ch.chartErrorOf(kind),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(6, 0, 6, 8 + spare),
+                sliver: SliverFixedExtentList(
+                  itemExtent: _panelRowHeight,
+                  delegate: SliverChildBuilderDelegate(
+                    (c, i) => _ChartTile(
+                      key: ValueKey('chart-row-$i'),
+                      keyPrefix: 'chart',
+                      compact: true,
+                      kind: kind,
+                      row: rows[i],
+                      top: top,
+                      showChange: data!.compared,
+                      track: local.track[rows[i]],
+                      album: local.album[rows[i]],
+                      artist: local.artist[rows[i]],
+                      onTap: () => _openRow(context, kind, rows[i], local),
+                      onInfo: () => _details(context, kind, rows[i]),
+                    ),
+                    childCount: rows.length,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a chart's card says under its name: how many there are, and (in [tail], which comes after it) what the arrows
+/// are compared with.
+(String, String) _chartSummary(
+  ChartsController ch,
+  ChartKind kind,
+  ChartData? data,
+) => (
+  data?.unique != null ? _uniqueText(kind, data!.unique!) : '',
+  data != null && data.compared
+      ? tr('charts.compared', {
           'before': ch.span.isCustom
               ? tr('charts.before.custom')
               : tr('charts.before', {
                   'period': tr('charts.period.${ch.period.name}'),
                 }),
-        }),
-    ].join(' · ');
-    return [
-      // the chart on its own: a way back to the three, its name and what is in it
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 24, 0),
-          child: Row(
-            children: [
-              IconButton(
-                key: const ValueKey('charts-back'),
-                tooltip: tr('charts.back'),
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => ch.select(mode: ChartsMode.all, quick: true),
-              ),
-              const SizedBox(width: 4),
-              Icon(_kindIcon(kind), color: cs.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _kindTitle(kind),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    if (summary.isNotEmpty)
-                      Text(
-                        summary,
-                        key: const ValueKey('charts-summary'),
-                        style: TextStyle(
-                          color: cs.onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      if (rows.isEmpty)
-        SliverToBoxAdapter(
-          child: ch.chartLoadingOf(kind)
-              ? Padding(
-                  key: const ValueKey('charts-loading'),
-                  padding: const EdgeInsets.all(40),
-                  child: Column(
-                    children: [
-                      const LoadingShape(size: 40),
-                      const SizedBox(height: 12),
-                      Text(
-                        tr('charts.loading'),
-                        style: TextStyle(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                )
-              : error != null
-              ? Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(
-                    tr('charts.error', {'msg': error}),
-                    key: const ValueKey('charts-error'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: cs.error),
-                  ),
-                )
-              : EmptyState(
-                  Icons.bar_chart,
-                  tr('nav.charts'),
-                  tr('charts.empty'),
-                ),
-        )
-      else ...[
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          sliver: SliverFixedExtentList(
-            itemExtent: _chartRowHeight,
-            delegate: SliverChildBuilderDelegate(
-              (c, i) => _ChartTile(
-                key: ValueKey('chart-row-$i'),
-                keyPrefix: 'chart',
-                kind: kind,
-                row: rows[i],
-                top: top,
-                showChange: data!.compared,
-                track: local.track[rows[i]],
-                album: local.album[rows[i]],
-                artist: local.artist[rows[i]],
-                onTap: () => _openRow(context, kind, rows[i], local),
-                onInfo: () => _details(context, kind, rows[i]),
-              ),
-              childCount: rows.length,
-            ),
-          ),
-        ),
-      ],
-    ];
-  }
-}
+        })
+      : '',
+);
 
 /// What the page shows [sliver] for the content [id], and fades it out and the new content in when [id] changes: the old
 /// fades (130 ms) and sinks a little, then the new one fades in and rises (260 ms). With [instant] the content is swapped
@@ -653,6 +636,9 @@ class _PanelsState extends State<_Panels> with SingleTickerProviderStateMixin {
   ChartKind? _kind;
   bool _opening = false, _still = false;
 
+  /// Where each card's list is scrolled to (the chart on the whole page starts at the top).
+  final _scroll = {for (final k in _panelOrder) k: ScrollController()};
+
   @override
   void initState() {
     super.initState();
@@ -676,6 +662,9 @@ class _PanelsState extends State<_Panels> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _focus.dispose();
+    for (final c in _scroll.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -683,26 +672,49 @@ class _PanelsState extends State<_Panels> with SingleTickerProviderStateMixin {
     if (_opening) return;
     _opening = true;
     setState(() => _kind = k);
-    if (!_still) await _focus.forward();
+    if (!_still) {
+      // the chart on the whole page starts at its top: the card's list goes back there as the card grows, so nothing
+      // jumps when the page takes over
+      final list = _scroll[k]!;
+      if (list.positions.length == 1 && list.offset > 0) {
+        unawaited(
+          list.animateTo(
+            0,
+            duration: _focus.duration!,
+            curve: Curves.easeInOutCubicEmphasized,
+          ),
+        );
+      }
+      await _focus.forward();
+    }
     if (!mounted) return;
     widget.ch.select(mode: _modeOf(k), quick: true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final h = (MediaQuery.sizeOf(context).height - 260).clamp(380.0, 640.0);
+    final h = _cardHeight(context);
     final ch = widget.ch;
-    Widget panel(ChartKind k) => SizedBox(
-      height: h,
-      child: _ChartPanel(
-        kind: k,
-        data: ch.chartOf(k),
-        loading: ch.chartLoadingOf(k),
-        error: ch.chartErrorOf(k),
-        local: widget.locals[k]!,
-        onOpen: () => _open(k),
-      ),
-    );
+    Widget panel(ChartKind k, double grown) {
+      final data = ch.chartOf(k);
+      final (head, tail) = _chartSummary(ch, k, data);
+      return SizedBox(
+        height: h,
+        child: _ChartPanel(
+          kind: k,
+          data: data,
+          head: head,
+          tail: tail,
+          grown: grown,
+          loading: ch.chartLoadingOf(k),
+          error: ch.chartErrorOf(k),
+          local: widget.locals[k]!,
+          scroll: _scroll[k]!,
+          onOpen: () => _open(k),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
         final w = box.maxWidth;
@@ -724,7 +736,7 @@ class _PanelsState extends State<_Panels> with SingleTickerProviderStateMixin {
               final laid = focused ? size : (wide ? normal : h);
               final inner = Opacity(
                 opacity: focused ? 1 : 1 - t,
-                child: panel(k),
+                child: panel(k, focused ? t : 0),
               );
               return KeyedSubtree(
                 key: ValueKey('panel-slot-${k.name}'),
@@ -772,16 +784,27 @@ class _ChartPanel extends StatelessWidget {
   const _ChartPanel({
     required this.kind,
     required this.data,
+    required this.head,
+    required this.tail,
+    required this.grown,
     required this.loading,
     required this.error,
     required this.local,
+    required this.scroll,
     required this.onOpen,
   });
   final ChartKind kind;
   final ChartData? data;
+
+  /// What the header says under the name, and what it adds when the card is the whole page (see [_chartSummary]).
+  final String head, tail;
+
+  /// How far the card has grown to the full width, 0 to 1.
+  final double grown;
   final bool loading;
   final String? error;
   final _Local local;
+  final ScrollController scroll;
 
   /// Opens the chart on the whole page.
   final VoidCallback onOpen;
@@ -789,29 +812,17 @@ class _ChartPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
     final rows = data?.rows ?? const <ChartRow>[];
     final top = rows.fold<int>(0, (m, r) => r.playcount > m ? r.playcount : m);
     final Widget body = rows.isEmpty
-        ? Center(
-            child: loading
-                ? const LoadingShape(size: 32)
-                : Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      error != null
-                          ? tr('charts.error', {'msg': error})
-                          : tr('charts.empty'),
-                      key: ValueKey('panel-note-${kind.name}'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: error != null ? cs.error : cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
+        ? _PanelNote(
+            noteKey: ValueKey('panel-note-${kind.name}'),
+            loading: loading,
+            error: error,
           )
         : ListView.builder(
             key: ValueKey('panel-list-${kind.name}'),
+            controller: scroll,
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
             itemExtent: _panelRowHeight,
             itemCount: rows.length,
@@ -837,42 +848,15 @@ class _ChartPanel extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          InkWell(
+          _CardHeader(
             key: ValueKey('panel-open-${kind.name}'),
+            kind: kind,
+            head: head,
+            tail: tail,
+            tailOpacity: grown,
+            expanded: grown > .5,
+            tooltip: tr('charts.panel.open'),
             onTap: onOpen,
-            child: Tooltip(
-              message: tr('charts.panel.open'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 14, 8),
-                child: Row(
-                  children: [
-                    Icon(_kindIcon(kind), size: 20, color: cs.primary),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_kindTitle(kind), style: tt.titleMedium),
-                          if (data?.unique != null)
-                            Text(
-                              _uniqueText(kind, data!.unique!),
-                              style: TextStyle(
-                                color: cs.onSurfaceVariant,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.open_in_full,
-                      size: 18,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ),
           Expanded(
             // the list takes the place of the spinner (or of the note) with a fade
@@ -892,6 +876,151 @@ class _ChartPanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The top of the card of a chart, in its panel and on the whole page: the kind's icon, its name, what is in it, and the
+/// way to grow or shrink the card. Both cards use this one, so the card looks the same when one hands over to the other.
+/// [tailOpacity] fades in the [tail] of the summary as the panel grows; [expanded] shows the icon for shrinking back.
+class _CardHeader extends StatelessWidget {
+  const _CardHeader({
+    super.key,
+    required this.kind,
+    required this.head,
+    required this.tail,
+    required this.tailOpacity,
+    required this.expanded,
+    required this.tooltip,
+    required this.onTap,
+    this.summaryKey,
+  });
+  final ChartKind kind;
+  final String head, tail;
+  final double tailOpacity;
+  final bool expanded;
+  final String tooltip;
+  final VoidCallback onTap;
+  final Key? summaryKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dim = TextStyle(color: cs.onSurfaceVariant, fontSize: 12);
+    final both = [head, tail].where((t) => t.isNotEmpty).join(' · ');
+    final shown = tail.isEmpty || tailOpacity >= 1 ? both : head;
+    final Widget? summary = shown.isEmpty
+        ? null
+        : tail.isEmpty || tailOpacity <= 0 || tailOpacity >= 1
+        ? Text(
+            shown,
+            key: summaryKey,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: dim,
+          )
+        : Text.rich(
+            TextSpan(
+              text: head,
+              style: dim,
+              children: [
+                TextSpan(
+                  text: head.isEmpty ? tail : ' · $tail',
+                  style: dim.copyWith(
+                    color: cs.onSurfaceVariant.withValues(
+                      alpha: cs.onSurfaceVariant.a * tailOpacity,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            key: summaryKey,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.clip,
+          );
+    return Material(
+      color: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Shapes.xl)),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Tooltip(
+          message: tooltip,
+          child: SizedBox(
+            height: _cardHeaderHeight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 14, 0),
+              child: Row(
+                children: [
+                  Icon(_kindIcon(kind), size: 20, color: cs.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _kindTitle(kind),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        ?summary,
+                      ],
+                    ),
+                  ),
+                  AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
+                    child: Icon(
+                      expanded ? Icons.close_fullscreen : Icons.open_in_full,
+                      key: ValueKey(expanded),
+                      size: 18,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What a card with no rows says: a spinner while the chart loads, else why it is empty.
+class _PanelNote extends StatelessWidget {
+  const _PanelNote({
+    required this.noteKey,
+    required this.loading,
+    required this.error,
+  });
+  final Key noteKey;
+  final bool loading;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: loading
+          ? const LoadingShape(size: 32)
+          : Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                error != null
+                    ? tr('charts.error', {'msg': error})
+                    : tr('charts.empty'),
+                key: noteKey,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: error != null ? cs.error : cs.onSurfaceVariant,
+                ),
+              ),
+            ),
     );
   }
 }

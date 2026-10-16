@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harmony/core/charts.dart';
@@ -25,7 +26,7 @@ class StubFm extends LastFm {
 
   /// What the lists of an artist say (top tracks, top albums, similar artists); [listError] makes them fail.
   Object? listError;
-  final topTracksOf = const [
+  List<FmItem> topTracksOf = const [
     FmItem(
       rank: 1,
       name: 'Big Hit',
@@ -55,6 +56,19 @@ class StubFm extends LastFm {
     calls.add('toptracks:$artist');
     if (listError != null) throw listError!;
     return topTracksOf;
+  }
+
+  /// The album picture Last.fm has for a track, by its name.
+  final covers = <String, String>{};
+
+  @override
+  Future<String?> trackCover(
+    String artist,
+    String track, {
+    bool Function()? cancelled,
+  }) async {
+    calls.add('cover:$artist|$track');
+    return covers[track];
   }
 
   @override
@@ -670,6 +684,175 @@ void main() {
         expect(slot(tester, 'panel-tracks'), closeTo(normal, 1));
         expect(slot(tester, 'panel-artists'), closeTo(normal, 1));
         expect(fades(tester), everyElement(1.0));
+        await settle(tester);
+      },
+    );
+
+    // where the header, its texts and the first row of a card are, to tell whether a hand-over moved anything
+    List<Rect> parts(
+      WidgetTester tester,
+      String header,
+      String row,
+      String n,
+    ) => [
+      tester.getRect(key(header)),
+      tester.getRect(
+        find.descendant(of: key(header), matching: find.byType(Icon)).first,
+      ),
+      tester.getRect(find.descendant(of: key(header), matching: find.text(n))),
+      tester.getRect(key(row)),
+      tester.getRect(
+        find.descendant(
+          of: key(row),
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      ),
+    ];
+
+    void same(List<Rect> a, List<Rect> b, String what) {
+      for (var i = 0; i < a.length; i++) {
+        expect(
+          b[i].left,
+          closeTo(a[i].left, .5),
+          reason: '$what: part $i left',
+        );
+        expect(b[i].top, closeTo(a[i].top, .5), reason: '$what: part $i top');
+        expect(
+          b[i].width,
+          closeTo(a[i].width, .5),
+          reason: '$what: part $i width',
+        );
+        expect(
+          b[i].height,
+          closeTo(a[i].height, .5),
+          reason: '$what: part $i height',
+        );
+      }
+    }
+
+    testWidgets(
+      'the page takes over from the grown card, and the card from the page, without a jump: the same card, header and rows',
+      (tester) async {
+        final (_, _) = await boot(tester, height: 1500);
+        await openCharts(tester);
+        await flush(tester);
+
+        await tester.tap(key('panel-open-albums'));
+        await tester.pump();
+        // the page takes over in the frame the animation ends in: the one before shows the card all but grown
+        await tester.pump(const Duration(milliseconds: 379));
+        expect(
+          key('panel-albums'),
+          findsOneWidget,
+          reason: 'grown, not handed over',
+        );
+        final grown = parts(
+          tester,
+          'panel-open-albums',
+          'panel-row-albums-0',
+          'Albums',
+        );
+        final cardH = tester.getSize(key('panel-albums')).height;
+        expect(
+          find.descendant(
+            of: key('panel-open-albums'),
+            matching: find.byIcon(Icons.close_fullscreen),
+          ),
+          findsOneWidget,
+          reason: 'the icon is the one for shrinking by now',
+        );
+
+        await tester.pump(const Duration(milliseconds: 5));
+        expect(key('panel-albums'), findsNothing, reason: 'the page has it');
+        expect(app.charts.mode, ChartsMode.albums);
+        same(
+          grown,
+          parts(tester, 'charts-back', 'chart-row-0', 'Albums'),
+          'opening',
+        );
+        expect(
+          tester
+              .renderObject<RenderSliver>(key('chart-card-albums'))
+              .geometry!
+              .paintExtent,
+          closeTo(cardH, .5),
+          reason: 'two rows only: the card is as tall as the panel was',
+        );
+        expect(
+          find.descendant(
+            of: key('charts-back'),
+            matching: find.byIcon(Icons.close_fullscreen),
+          ),
+          findsOneWidget,
+        );
+        await flush(tester);
+        final page = parts(tester, 'charts-back', 'chart-row-0', 'Albums');
+
+        // closing: the panel starts where the page was
+        await tester.tap(key('charts-back'));
+        await tester.pump();
+        expect(key('panel-albums'), findsOneWidget);
+        same(
+          page,
+          parts(tester, 'panel-open-albums', 'panel-row-albums-0', 'Albums'),
+          'closing',
+        );
+        await flush(tester);
+        await flush(tester);
+        await settle(tester);
+      },
+    );
+
+    testWidgets(
+      'a card whose list was scrolled brings it back to the top as it grows, so the page starts where the card is',
+      (tester) async {
+        final (_, fm) = await boot(tester, height: 1500);
+        fm.tops[ChartKind.tracks] = [
+          for (var i = 0; i < 40; i++)
+            StubFm._r(i + 1, 'Song $i', 'Artist $i', 400 - i),
+        ];
+        await openCharts(tester);
+        double offset() => tester
+            .state<ScrollableState>(
+              find.descendant(
+                of: key('panel-list-tracks'),
+                matching: find.byType(Scrollable),
+              ),
+            )
+            .position
+            .pixels;
+        await tester.drag(key('panel-list-tracks'), const Offset(0, -600));
+        await tester.pump(const Duration(milliseconds: 300));
+        final start = offset();
+        expect(start, greaterThan(400));
+
+        await tester.tap(key('panel-open-tracks'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 190));
+        expect(
+          offset(),
+          allOf(greaterThan(0), lessThan(start)),
+          reason: 'on its way up',
+        );
+        await tester.pump(const Duration(milliseconds: 189));
+        expect(
+          offset(),
+          closeTo(0, .5),
+          reason: 'at the top when the card is full width',
+        );
+        final grown = parts(
+          tester,
+          'panel-open-tracks',
+          'panel-row-tracks-0',
+          'Tracks',
+        );
+        await tester.pump(const Duration(milliseconds: 5));
+        same(
+          grown,
+          parts(tester, 'charts-back', 'chart-row-0', 'Tracks'),
+          'scrolled card',
+        );
+        await flush(tester);
         await settle(tester);
       },
     );
@@ -1816,6 +1999,70 @@ void main() {
         await flush(tester);
         expect(key('fminfo-sub-error'), findsNothing);
         expect(key('fminfo-sub-row-0'), findsOneWidget);
+        await tester.tap(key('fminfo-lists-close'));
+        await flush(tester);
+        await tester.tap(key('fminfo-close'));
+        await settle(tester);
+      },
+    );
+
+    testWidgets(
+      'the top tracks have cover art: the library\'s own cover for a track it has, else the picture Last.fm has for the album, else a note',
+      (tester) async {
+        final (_, fm) = await boot(tester, tracks: tracks, height: 1400);
+        fm.topTracksOf = const [
+          FmItem(rank: 1, name: 'vampire', artist: 'Olivia Rodrigo'),
+          FmItem(rank: 2, name: 'Big Hit', artist: 'Olivia Rodrigo'),
+          FmItem(rank: 3, name: 'Unknown Gem', artist: 'Olivia Rodrigo'),
+          FmItem(
+            rank: 4,
+            name: 'Sent One',
+            artist: 'Olivia Rodrigo',
+            image: 'https://img.test/sent.png',
+          ),
+        ];
+        fm.covers['Big Hit'] = 'https://img.test/guts.png';
+        await openFromMenu(tester);
+        await tester.ensureVisible(key('fminfo-explore'));
+        await tester.tap(key('fminfo-explore'));
+        await flush(tester);
+
+        Finder inRow(int i, Type t) => find.descendant(
+          of: key('fminfo-sub-row-$i'),
+          matching: find.byType(t),
+        );
+        String? url(int i) => tester.widget<FmCover>(inRow(i, FmCover)).url;
+
+        expect(
+          inRow(0, CoverArt),
+          findsOneWidget,
+          reason: 'it is in the library',
+        );
+        expect(inRow(0, FmCover), findsNothing);
+        expect(
+          fm.calls,
+          isNot(contains('cover:Olivia Rodrigo|vampire')),
+          reason: 'the library has it: nothing to ask',
+        );
+        expect(url(1), 'https://img.test/guts.png');
+        expect(url(2), isNull, reason: 'Last.fm has no picture: the note');
+        expect(inRow(2, FmCover), findsOneWidget);
+        expect(url(3), 'https://img.test/sent.png');
+        expect(fm.calls, contains('cover:Olivia Rodrigo|Big Hit'));
+        expect(fm.calls, contains('cover:Olivia Rodrigo|Unknown Gem'));
+        expect(
+          fm.calls,
+          isNot(contains('cover:Olivia Rodrigo|Sent One')),
+          reason: 'Last.fm sent one with the track',
+        );
+        expect(
+          find.descendant(
+            of: key('fminfo-sub-row-1'),
+            matching: find.text('2'),
+          ),
+          findsNothing,
+          reason: 'the picture takes the place of the rank',
+        );
         await tester.tap(key('fminfo-lists-close'));
         await flush(tester);
         await tester.tap(key('fminfo-close'));

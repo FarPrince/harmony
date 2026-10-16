@@ -1090,6 +1090,67 @@ void main() {
       );
     });
 
+    test('a track\'s cover is the picture of its album, asked once, not remembered when it failed, and dropped when nobody waits for it', () async {
+      var healthy = true;
+      api.overrides['track.getInfo'] = (p) => healthy
+          ? {
+              'track': {
+                'name': p['track'],
+                'artist': {'name': p['artist']},
+                'album': {
+                  'title': 'Night Drive',
+                  'image': [
+                    {
+                      'size': 'large',
+                      '#text': 'https://img.test/${p['track']}.png',
+                    },
+                    {
+                      'size': 'extralarge',
+                      '#text': 'https://img.test/${p['track']}-big.png',
+                    },
+                  ],
+                },
+              },
+            }
+          : {'error': 6, 'message': 'Track not found'};
+      int asked() => api.of('track.getInfo').length;
+
+      expect(
+        await fm.trackCover('Velvet Circuit', 'Afterglow'),
+        'https://img.test/Afterglow.png',
+      );
+      expect(
+        await fm.trackCover('velvet circuit', 'AFTERGLOW'),
+        'https://img.test/Afterglow.png',
+      );
+      expect(asked(), 1, reason: 'kept for the session, whatever the case');
+
+      healthy = false;
+      expect(await fm.trackCover('Velvet Circuit', 'Low Tide'), isNull);
+      healthy = true;
+      expect(
+        await fm.trackCover('Velvet Circuit', 'Low Tide'),
+        'https://img.test/Low Tide.png',
+        reason: 'a failure is asked again',
+      );
+      expect(asked(), 3);
+
+      // ten ask at once: three are sent, and the seven that wait are dropped when their rows are gone
+      final before = asked();
+      final covers = await Future.wait([
+        for (var i = 0; i < 10; i++)
+          fm.trackCover('Velvet Circuit', 'Song $i', cancelled: () => i >= 3),
+      ]);
+      expect(asked() - before, 3);
+      expect(covers.take(3), everyElement(isNotNull));
+      expect(covers.skip(3), everyElement(isNull));
+      expect(
+        await fm.trackCover('Velvet Circuit', 'Song 5'),
+        'https://img.test/Song 5.png',
+        reason: 'a dropped one is asked for when it is wanted again',
+      );
+    });
+
     test('an artist\'s top tracks, top albums and similar artists, and an album\'s track list', () async {
       api.overrides['artist.getTopTracks'] = (p) => {
         'toptracks': {

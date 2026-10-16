@@ -732,6 +732,47 @@ class LastFm extends ChangeNotifier {
         ),
       );
 
+  final Map<String, Future<String?>> _trackCovers = {};
+  int _coversBusy = 0;
+  final _coversWaiting = <Completer<void>>[];
+
+  /// The picture of the album a track is on, as Last.fm names it in track.getInfo (the top-track lists carry no pictures).
+  /// Asked three at a time, kept for the session; null when Last.fm has none or could not say. [cancelled] says the asker
+  /// has gone, so a request still waiting its turn is dropped.
+  Future<String?> trackCover(
+    String artist,
+    String track, {
+    bool Function()? cancelled,
+  }) {
+    final key = '${artist.toLowerCase()}\t${track.toLowerCase()}';
+    return _trackCovers.putIfAbsent(key, () async {
+      while (_coversBusy >= 3) {
+        final turn = Completer<void>();
+        _coversWaiting.add(turn);
+        await turn.future;
+      }
+      if (cancelled?.call() ?? false) {
+        _trackCovers.remove(key);
+        _nextCover();
+        return null;
+      }
+      _coversBusy++;
+      try {
+        return (await trackDetails(artist, track)).image;
+      } on Object {
+        _trackCovers.remove(key); // not remembered: it is asked again next time
+        return null;
+      } finally {
+        _coversBusy--;
+        _nextCover();
+      }
+    });
+  }
+
+  void _nextCover() {
+    if (_coversWaiting.isNotEmpty) _coversWaiting.removeAt(0).complete();
+  }
+
   Future<FmDetails> artistDetails(String artist) async => FmDetails.parseArtist(
     _info(
       await _call('artist.getInfo', {

@@ -975,6 +975,19 @@ class _SubList extends StatelessWidget {
           );
         }
         final total = items.fold<int>(0, (s, i) => s + (i.seconds ?? 0));
+        // a top track the library has shows its own cover
+        final whoOf = [
+          for (final it in items)
+            it.artist.isNotEmpty
+                ? it.artist
+                : (sub.artist.isNotEmpty ? sub.artist : artist),
+        ];
+        final entries = sub.kind == _SubKind.topTracks
+            ? [for (final (i, it) in items.indexed) FmEntry(whoOf[i], it.name)]
+            : const <FmEntry>[];
+        final inLibrary = {
+          for (final h in app.lib.historyItems(entries)) h.entry: h.track,
+        };
         return ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
@@ -984,9 +997,8 @@ class _SubList extends StatelessWidget {
                 key: ValueKey('fminfo-sub-row-$i'),
                 kind: sub.kind,
                 item: it,
-                artist: it.artist.isNotEmpty
-                    ? it.artist
-                    : (sub.artist.isNotEmpty ? sub.artist : artist),
+                artist: whoOf[i],
+                local: entries.isEmpty ? null : inLibrary[entries[i]],
                 onTap: () => _open(context, it),
               ),
             if (sub.kind == _SubKind.trackList)
@@ -1014,11 +1026,15 @@ class _SubRow extends StatelessWidget {
     required this.item,
     required this.artist,
     required this.onTap,
+    this.local,
   });
   final _SubKind kind;
   final FmItem item;
   final String artist;
   final VoidCallback onTap;
+
+  /// The library's track, for a top track it has.
+  final Track? local;
 
   @override
   Widget build(BuildContext context) {
@@ -1032,6 +1048,10 @@ class _SubRow extends StatelessWidget {
         url: item.image,
       ),
       _SubKind.similar => NamedArtistArt(item.name, size: 44),
+      _SubKind.topTracks =>
+        local != null
+            ? CoverArt(local, size: 44, radius: Shapes.md)
+            : _TrackPicture(artist: artist, name: item.name, url: item.image),
       _ => SizedBox(
         width: 44,
         child: Center(
@@ -1109,6 +1129,47 @@ class _SubRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The picture of a track the library does not have: the one Last.fm sent with it, else the cover of the album it is on,
+/// which is asked for when the row is shown (Last.fm sends no pictures with an artist's top tracks).
+class _TrackPicture extends StatefulWidget {
+  const _TrackPicture({required this.artist, required this.name, this.url});
+  final String artist, name;
+  final String? url;
+
+  @override
+  State<_TrackPicture> createState() => _TrackPictureState();
+}
+
+class _TrackPictureState extends State<_TrackPicture> {
+  Future<String?>? _cover;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.url == null) {
+      _cover = app.lastfm.trackCover(
+        widget.artist,
+        widget.name,
+        cancelled: () => _gone,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String?>(
+    future: _cover,
+    initialData: widget.url,
+    builder: (context, snap) => FmCover(snap.data, size: 44, radius: Shapes.md),
+  );
 }
 
 /// The picture of an artist (the library's, else Deezer's) or an album (the library's cover, else Last.fm's).
