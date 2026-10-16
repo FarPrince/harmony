@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.0.1}
+%{!?harmony_version:%global harmony_version 1.1.0}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,13 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Fri Oct 16 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.0-1
+- New Charts page (needs a Last.fm login): your top tracks, albums and artists for 1 week to all time or a custom range of days, with how far each moved, the scrobbles as a bar graph and a tag cloud; click a chart to open it on the whole page
+- New report of a period in the manner of Last.fm's year in music: scrobbles against the period before, what is new, when you listen (weekday, listening clock, days), the tags over time, a listening fingerprint and quick facts
+- Last.fm details for a track, an artist or an album (from the track menu, the Charts rows and the artist and album pages), with an artist's top tracks, top albums and similar artists, and an album's track list
+- Last.fm statistics in Settings; menus open next to the button that opened them
+- Smoother Charts and report (far fewer dropped frames), and a report that reads its slow parts at the same time instead of one after another
+
 * Fri Oct 16 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.0.1-1
 - Last.fm: the Connect button now enables as soon as both the API key and the shared secret are entered, and both are saved as you type (it stayed disabled before)
 - Recently played and Most played with Last.fm: every entry from Last.fm is listed, also songs that are not in the library (shown with a cloud icon), with when it was played (Now, 3 min ago, ...), play counts, album, length and cover; looser title matching; the pages refresh sooner
