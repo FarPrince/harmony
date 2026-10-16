@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../core/artist_images.dart';
+import '../core/charts.dart';
 import '../core/cover_scheme.dart';
 import '../core/desktop_accent.dart';
 import '../core/file_chooser.dart';
@@ -22,6 +23,7 @@ enum Kind {
   added,
   recent,
   most,
+  charts,
   album,
   artist,
   genre,
@@ -38,7 +40,19 @@ const tabKinds = [
   Kind.added,
   Kind.recent,
   Kind.most,
+  Kind.charts,
 ];
+
+/// The tabs there were before the saved choice also recorded which tabs it knew about (cfg 'tabs.known').
+const _tabsBeforeKnownList = {
+  'tracks',
+  'albums',
+  'artists',
+  'genres',
+  'added',
+  'recent',
+  'most',
+};
 
 enum LyricsAlign { start, center, end }
 
@@ -84,6 +98,9 @@ class AppState extends ChangeNotifier {
   final Library lib;
   final PlayerController player;
   late LastFm lastfm;
+
+  /// The Charts page's state; made on first use, so it follows whichever [lastfm] is set by then.
+  late final ChartsController charts = ChartsController(lastfm, lib);
   late ArtistImages artistImages;
   DesktopAccent desktopAccent = DesktopAccent();
   FileChooser chooser =
@@ -126,6 +143,14 @@ class AppState extends ChangeNotifier {
     final saved = lib.cfg['tabs'];
     if (saved is! List) return tabKinds;
     final on = {for (final n in saved) n.toString()};
+    // A tab that did not exist when the choice was saved is shown: the choice never said no to it.
+    final known = lib.cfg['tabs.known'];
+    final knew = known is List
+        ? {for (final n in known) n.toString()}
+        : _tabsBeforeKnownList;
+    for (final k in tabKinds) {
+      if (!knew.contains(k.name)) on.add(k.name);
+    }
     final v = [
       for (final k in tabKinds)
         if (on.contains(k.name)) k,
@@ -143,6 +168,7 @@ class AppState extends ChangeNotifier {
     } else if (now.length > 1) {
       now.remove(k);
     }
+    lib.cfgSet('tabs.known', [for (final t in tabKinds) t.name], notify: false);
     lib.cfgSet('tabs', [
       for (final t in tabKinds)
         if (now.contains(t)) t.name,
@@ -254,6 +280,7 @@ class AppState extends ChangeNotifier {
       _record();
     }
     nowPlayingOpen = false;
+    if (k == Kind.charts && lastfm.connected) unawaited(charts.load());
     if ((k == Kind.recent || k == Kind.most) && lastfm.historyActive) {
       unawaited(
         k == Kind.recent

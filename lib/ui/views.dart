@@ -8,6 +8,7 @@ import '../core/library.dart';
 import '../core/models.dart';
 import 'app_state.dart';
 import 'expressive.dart';
+import 'lastfm_info.dart';
 import 'widgets.dart';
 
 const double rowHeight = 60;
@@ -40,6 +41,7 @@ class TrackRow extends StatelessWidget {
     return ValueListenableBuilder<String?>(
       valueListenable: app.currentPath,
       builder: (context, current, _) {
+        var lastDown = Offset.zero;
         final playing = current == track.path;
         final dim = TextStyle(
           color: playing
@@ -50,12 +52,13 @@ class TrackRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Listener(
             onPointerDown: (e) {
+              lastDown = e.position; // where a long press will open its menu
               if (e.kind == PointerDeviceKind.mouse &&
                   e.buttons == kSecondaryMouseButton) {
                 showTrackMenu(
                   context,
-                  e.position,
                   track,
+                  at: e.position,
                   list: list,
                   index: index,
                 );
@@ -69,10 +72,8 @@ class TrackRow extends StatelessWidget {
                 onTap: () => app.player.playList(list, index),
                 onLongPress: () => showTrackMenu(
                   context,
-                  (context.findRenderObject() as RenderBox).localToGlobal(
-                    const Offset(200, 20),
-                  ),
                   track,
+                  at: lastDown,
                   list: list,
                   index: index,
                 ),
@@ -150,16 +151,13 @@ class TrackRow extends StatelessWidget {
                       Builder(
                         builder: (c) => InkResponse(
                           radius: 18,
-                          onTap: () {
-                            final b = c.findRenderObject() as RenderBox;
-                            showTrackMenu(
-                              context,
-                              b.localToGlobal(Offset(-180, b.size.height)),
-                              track,
-                              list: list,
-                              index: index,
-                            );
-                          },
+                          onTap: () => showTrackMenu(
+                            context,
+                            track,
+                            from: c, // the menu opens right under this button
+                            list: list,
+                            index: index,
+                          ),
                           child: Padding(
                             padding: const EdgeInsets.all(10),
                             child: Icon(
@@ -234,67 +232,83 @@ class FmRow extends StatelessWidget {
         ),
       ),
     );
+    final lookup = lastFmDetailsAvailable;
+    void details() => showLastFmDetails(
+      context,
+      artist: entry.artist,
+      track: entry.title,
+      album: entry.album.isEmpty ? null : entry.album,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
-            FmCover(entry.image, size: 44, radius: Shapes.md),
-            const SizedBox(width: 14),
-            Expanded(
-              flex: 3,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w500,
-                      color: cs.onSurface,
+      child: Material(
+        color: Colors.transparent,
+        shape: Shapes.rect(Shapes.lgPlus),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('fm-row'),
+          onTap: lookup ? details : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                FmCover(entry.image, size: 44, radius: Shapes.md),
+                const SizedBox(width: 14),
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w500,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      if (!wide)
+                        Text(
+                          entry.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: dim.copyWith(fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
+                if (wide) ...[cell(entry.artist), cell(entry.album)],
+                if (extra != null)
+                  _ExtraCell(
+                    extra!,
+                    wide: wide,
+                    style: dim,
+                    bold: nowStyle ?? false,
+                  ),
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    entry.duration == null ? '' : fmtTime(entry.duration!),
+                    textAlign: TextAlign.right,
+                    style: dim,
+                  ),
+                ),
+                Tooltip(
+                  message: tr('lastfm.history.notLocal'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Icon(
+                      Icons.cloud_outlined,
+                      size: 20,
+                      color: dim.color!.withValues(alpha: .7),
                     ),
                   ),
-                  if (!wide)
-                    Text(
-                      entry.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: dim.copyWith(fontSize: 12),
-                    ),
-                ],
-              ),
-            ),
-            if (wide) ...[cell(entry.artist), cell(entry.album)],
-            if (extra != null)
-              _ExtraCell(
-                extra!,
-                wide: wide,
-                style: dim,
-                bold: nowStyle ?? false,
-              ),
-            SizedBox(
-              width: 52,
-              child: Text(
-                entry.duration == null ? '' : fmtTime(entry.duration!),
-                textAlign: TextAlign.right,
-                style: dim,
-              ),
-            ),
-            Tooltip(
-              message: tr('lastfm.history.notLocal'),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Icon(
-                  Icons.cloud_outlined,
-                  size: 20,
-                  color: dim.color!.withValues(alpha: .7),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -525,6 +539,7 @@ class SortButton extends StatelessWidget {
             child: PopupMenuButton<String>(
               key: ValueKey('sort-$page'),
               tooltip: tr('sort.by'),
+              position: PopupMenuPosition.under, // not over the button
               onSelected: (v) => app.setSort(page, v, asc),
               itemBuilder: (c) => [
                 for (final o in options)
@@ -1030,6 +1045,17 @@ class AlbumView extends StatelessWidget {
             label: Text(tr('menu.editAlbum')),
             onPressed: () => editAlbumDialog(context, a),
           ),
+          if (lastFmDetailsAvailable)
+            OutlinedButton.icon(
+              key: const ValueKey('album-lastfm'),
+              icon: const Icon(Icons.info_outline),
+              label: Text(tr('menu.lastfm')),
+              onPressed: () => showLastFmDetails(
+                context,
+                artist: artistNames.isNotEmpty ? artistNames.first : a.artist,
+                album: a.name,
+              ),
+            ),
         ],
       ),
       tracks: a.tracks,
@@ -1062,7 +1088,16 @@ class ArtistView extends StatelessWidget {
         round: true,
         subtitle:
             '${count('album', albums.length)} · ${count('track', tracks.length)}',
-        actions: playActions(tracks),
+        actions: [
+          ...playActions(tracks),
+          if (lastFmDetailsAvailable)
+            OutlinedButton.icon(
+              key: const ValueKey('artist-lastfm'),
+              icon: const Icon(Icons.info_outline),
+              label: Text(tr('menu.lastfm')),
+              onPressed: () => showLastFmDetails(context, artist: a.name),
+            ),
+        ],
       ),
       tracks: tracks,
       before: [

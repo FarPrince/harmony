@@ -553,18 +553,9 @@ class LyricsSettingsPanel extends StatelessWidget {
                   tr('np.alignment'),
                   alignLabel[app.lyricsAlign]!,
                   () async {
-                    final box = c.findRenderObject() as RenderBox;
-                    final pos = box.localToGlobal(
-                      Offset(box.size.width * .5, 0),
-                    );
-                    final v = await showMenu<LyricsAlign>(
+                    final v = await showAnchoredMenu<LyricsAlign>(
                       context: c,
-                      position: RelativeRect.fromLTRB(
-                        pos.dx,
-                        pos.dy,
-                        pos.dx + 1,
-                        pos.dy + 1,
-                      ),
+                      from: c, // right under the row that opened it
                       items: [
                         for (final a in LyricsAlign.values)
                           CheckedPopupMenuItem(

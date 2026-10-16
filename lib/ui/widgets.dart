@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'flight.dart';
+import 'lastfm_info.dart';
 import '../core/backend.dart' show AudioInfo;
 import '../core/file_chooser.dart';
 import '../core/i18n.dart';
@@ -27,7 +28,20 @@ String fmtLong(double sec) {
 
 String count(String kind, int n) => tr('count.$kind', {'n': n});
 
-const _months = [
+/// A whole number with thousands separators: 20138316 → "20,138,316".
+String fmtInt(int n) =>
+    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// Opens a web page in the user's browser. Tests replace it, so they never launch one.
+Future<void> Function(String url) openUrl = (url) async {
+  try {
+    await Process.run('xdg-open', [url]);
+  } catch (_) {
+    /* no browser to open: nothing to do */
+  }
+};
+
+const monthAbbr = [
   'Jan',
   'Feb',
   'Mar',
@@ -57,7 +71,7 @@ String fmtWhen(int epochMs, {DateTime? now}) {
   ).difference(DateTime(at.year, at.month, at.day)).inDays;
   if (days == 1) return tr('when.yesterday');
   if (days < 7) return tr('when.days', {'n': days});
-  final date = '${_months[at.month - 1]} ${at.day}';
+  final date = '${monthAbbr[at.month - 1]} ${at.day}';
   return at.year == n.year ? date : '$date, ${at.year}';
 }
 
@@ -723,18 +737,68 @@ void trackInfoDialog(BuildContext context, Track t) {
   );
 }
 
-/// Shows the track context menu at [pos]. [list]/[index] give the "Play" action its queue context.
+/// Shows a menu right next to what opened it: [from] is the button (its box is the anchor), [at] a point such as the pointer.
+/// The menu goes under the anchor, with its right edge level with the anchor's when the anchor is in the right half of the
+/// window and its left edge otherwise (so a button at the end of a row gets a menu that grows leftwards from it). With no
+/// room below it goes above; with room in neither it takes the side with more room and scrolls, so it never covers the
+/// button that opened it.
+Future<T?> showAnchoredMenu<T>({
+  required BuildContext context,
+  required List<PopupMenuEntry<T>> items,
+  BuildContext? from,
+  Offset? at,
+}) {
+  assert(from != null || at != null);
+  final overlay =
+      Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+  final Rect anchor;
+  if (from != null) {
+    final box = from.findRenderObject()! as RenderBox;
+    anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  } else {
+    anchor = overlay.globalToLocal(at!) & Size.zero;
+  }
+  const margin = 8.0; // the menu keeps this far from the edge of the window
+  final height = overlay.size.height;
+  final wanted = items.fold<double>(16, (h, i) => h + i.height);
+  final below = height - anchor.bottom - margin;
+  final above = anchor.top - margin;
+  final double top, room;
+  if (wanted <= below || (below >= above && wanted > above)) {
+    top = anchor.bottom;
+    room = below;
+  } else {
+    // above: the menu's bottom edge is at the anchor's top edge
+    room = above;
+    top = wanted <= above ? anchor.top - wanted : margin;
+  }
+  return showMenu<T>(
+    context: context,
+    constraints: BoxConstraints(maxHeight: room.clamp(112.0, double.infinity)),
+    position: RelativeRect.fromLTRB(
+      anchor.left,
+      top,
+      overlay.size.width - anchor.right,
+      height - top,
+    ),
+    items: items,
+  );
+}
+
+/// Shows the track context menu next to [from] (the button that opened it) or at [at] (the pointer). [list]/[index] give the
+/// "Play" action its queue context.
 Future<void> showTrackMenu(
   BuildContext context,
-  Offset pos,
   Track t, {
+  BuildContext? from,
+  Offset? at,
   List<Track>? list,
   int index = 0,
 }) async {
-  final size = MediaQuery.sizeOf(context);
   PopupMenuItem<String> item(String v, IconData ic, String label) =>
       PopupMenuItem(
         value: v,
+        height: 40,
         child: Row(
           children: [
             Icon(ic, size: 18),
@@ -744,14 +808,10 @@ Future<void> showTrackMenu(
         ),
       );
   final artists = t.artists;
-  final v = await showMenu<String>(
+  final v = await showAnchoredMenu<String>(
     context: context,
-    position: RelativeRect.fromLTRB(
-      pos.dx,
-      pos.dy,
-      size.width - pos.dx,
-      size.height - pos.dy,
-    ),
+    from: from,
+    at: at,
     items: [
       item('play', Icons.play_arrow, tr('menu.play')),
       item('next', Icons.skip_next, tr('menu.playNext')),
@@ -770,6 +830,8 @@ Future<void> showTrackMenu(
       item('lyrics', Icons.lyrics, tr('player.lyrics')),
       item('tags', Icons.edit, tr('menu.editTags')),
       item('info', Icons.info_outline, tr('menu.info')),
+      if (lastFmDetailsAvailable && !artists.first.startsWith('Unknown'))
+        item('lastfm', Icons.query_stats, tr('menu.lastfm')),
     ],
   );
   if (v == null || !context.mounted) return;
@@ -797,6 +859,15 @@ Future<void> showTrackMenu(
       await editTagsDialog(context, t);
     case 'info':
       trackInfoDialog(context, t);
+    case 'lastfm':
+      await showLastFmDetails(
+        context,
+        artist: artists.first,
+        track: t.title,
+        album: t.album.isEmpty || t.album.startsWith('Unknown')
+            ? null
+            : t.album,
+      );
   }
 }
 

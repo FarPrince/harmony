@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -158,6 +159,16 @@ Track fakeTrack(
   year: 2020,
 );
 
+/// A [Store] that keeps everything in memory: its futures finish by themselves, so a widget test needs no real I/O.
+class MemStore extends Store {
+  final saved = <String, Object?>{};
+  @override
+  Future<dynamic> read(String name) async => saved[name];
+  @override
+  Future<void> write(String name, Object data) async =>
+      saved[name] = jsonDecode(jsonEncode(data));
+}
+
 /// Never opens a real system dialog: always reports "no native chooser" so the in-app browser is used.
 class NoNativeChooser extends FileChooser {
   NoNativeChooser() : super(useTools: false);
@@ -180,12 +191,14 @@ class Harness {
   late PlayerController player;
   final backends = <FakeBackend>[];
 
-  Future<void> init({List<Track> tracks = const []}) async {
+  /// [store]: where settings and caches go (default: a folder of its own). Widget tests that need pages to load from
+  /// Last.fm pass a [MemStore], because real file I/O never finishes while a widget test runs on fake time.
+  Future<void> init({List<Track> tracks = const [], Store? store}) async {
     debugStaticWave =
         true; // a travelling seek wave would keep pumpAndSettle from finishing
     IoPool.inline = true; // isolate results do not arrive while a widget test pumps fake time
     dir = Directory.systemTemp.createTempSync('harm-ui-');
-    final store = Store();
+    store ??= Store();
     await store.initAt(dir.path);
     lib = Library(store);
     lib.tracks = [...tracks];

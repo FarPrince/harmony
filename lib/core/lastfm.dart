@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'lastfm_data.dart';
 import 'library.dart';
 import 'models.dart';
 
@@ -18,6 +19,33 @@ class LastFmException implements Exception {
 
 /// One entry of the user's Last.fm history: a scrobble (with when it was played), or a top track (with its play count).
 /// Everything Last.fm sends for it is kept: album, cover picture, length.
+/// Failures that pass: Last.fm's own operation failed (8), service offline (11), temporarily unavailable (16) and rate
+/// limit (29), a reply that is not an answer at all (-1: its servers now and then send an HTTP 502 or 503) and a request
+/// that took too long.
+bool isMomentary(Object e) =>
+    e is TimeoutException ||
+    (e is LastFmException && const {-1, 8, 11, 16, 29}.contains(e.code));
+
+/// Runs [f], and runs it again (after [wait], then twice as long) when Last.fm failed for a moment, up to [tries] times in
+/// all. Anything else, or the last failure, is thrown. [stop] says to give up at once.
+Future<T> retryMomentary<T>(
+  Future<T> Function() f, {
+  Duration wait = const Duration(seconds: 1),
+  int tries = 3,
+  bool Function()? stop,
+}) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return await f();
+    } on Object catch (e) {
+      if (!isMomentary(e) || attempt >= tries || (stop?.call() ?? false)) {
+        rethrow;
+      }
+      await Future<void>.delayed(wait * attempt);
+    }
+  }
+}
+
 class FmEntry {
   const FmEntry(
     this.artist,
@@ -184,11 +212,11 @@ class LastFm extends ChangeNotifier {
         {'extended': '0'},
         (j) => (j['recenttracks'] as Map?)?['track'],
         (t) => FmEntry(
-          _text(t['artist']),
+          fmText(t['artist']),
           '${t['name'] ?? ''}',
-          album: _text(t['album']),
-          playedAt: _secs((t['date'] as Map?)?['uts']),
-          image: _image(t['image']),
+          album: fmText(t['album']),
+          playedAt: fmSecs((t['date'] as Map?)?['uts']),
+          image: fmImage(t['image']),
           nowPlaying: (t['@attr'] as Map?)?['nowplaying'] == 'true',
         ),
         maxPages: 5,
@@ -200,11 +228,11 @@ class LastFm extends ChangeNotifier {
               {'period': 'overall'},
               (j) => (j['toptracks'] as Map?)?['track'],
               (t) => FmEntry(
-                _text(t['artist']),
+                fmText(t['artist']),
                 '${t['name'] ?? ''}',
                 playcount: int.tryParse('${t['playcount'] ?? ''}'),
-                duration: _secs(t['duration']),
-                image: _image(t['image']),
+                duration: fmSecs(t['duration']),
+                image: fmImage(t['image']),
               ),
               maxPages: 5,
             );
@@ -229,35 +257,6 @@ class LastFm extends ChangeNotifier {
       notifyListeners();
     }
   }
-
-  /// Last.fm's grey star, sent when it has no picture.
-  static const _placeholderImage = '2a96cbd8b46e442fc41c2b86b821562f';
-
-  /// Picks a cover from Last.fm's list of {"#text": url, "size": …}: "large" (174 px) when there, else the biggest.
-  static String? _image(Object? v) {
-    if (v is! List) return null;
-    String? any, large;
-    for (final i in v) {
-      if (i is! Map) continue;
-      final u = '${i['#text'] ?? ''}';
-      if (u.isEmpty || u.contains(_placeholderImage)) continue;
-      any = u;
-      if (i['size'] == 'large') large = u;
-    }
-    return large ?? any;
-  }
-
-  static int? _secs(Object? v) {
-    final n = int.tryParse('${v ?? ''}');
-    return n != null && n > 0 ? n : null;
-  }
-
-  /// Artist/album come as a plain string, or as {"#text": …} / {"name": …}.
-  static String _text(Object? v) => v is Map
-      ? '${v['#text'] ?? v['name'] ?? ''}'
-      : v == null
-      ? ''
-      : '$v';
 
   Future<List<FmEntry>> _pages(
     String method,
@@ -287,6 +286,511 @@ class LastFm extends ChangeNotifier {
     }
     return out;
   }
+
+  // ── profile statistics, charts, tags and details (read-only) ──
+  /// Totals of the connected user's profile. Cached on disk, so Settings has them before the network answers.
+  FmUserStats? stats;
+  bool loadingStats = false;
+
+  /// Why the last [refreshStats] failed (null: it did not). Kept apart from [lastError]: a missing figure is not a problem
+  /// with scrobbling.
+  String? statsError;
+
+  Future<void> loadCachedStats() async {
+    final j = await lib.store.read('lastfm_stats');
+    if (j is! Map || j['stats'] is! Map || username.isEmpty) return;
+    if (j['user'] != username) return;
+    stats = FmUserStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map));
+    notifyListeners();
+  }
+
+  Future<void> refreshStatsIfStale({
+    Duration maxAge = const Duration(minutes: 10),
+  }) {
+    final at = stats?.at;
+    if (at != null && DateTime.now().difference(at) < maxAge) {
+      return Future.value();
+    }
+    return refreshStats();
+  }
+
+  Future<void> refreshStats() async {
+    if (!connected || loadingStats) return;
+    final user = username;
+    loadingStats = true;
+    statsError = null;
+    notifyListeners();
+    try {
+      final s = await fetchUserStats();
+      if (user != username) return; // disconnected or another account meanwhile
+      stats = s;
+      await lib.store.write('lastfm_stats', {
+        'user': user,
+        'stats': s.toJson(),
+      });
+    } on Object catch (e) {
+      statsError = e is LastFmException ? e.message : '$e';
+      debugPrint('Last.fm: $e');
+    } finally {
+      loadingStats = false;
+      notifyListeners();
+    }
+  }
+
+  String _user() {
+    if (username.isEmpty) throw LastFmException(-2, 'Not connected to Last.fm');
+    return username;
+  }
+
+  Future<FmUserStats> fetchUserStats() async {
+    final j = await _call('user.getInfo', {'user': _user()}, signed: false);
+    final u = j['user'];
+    if (u is! Map) throw LastFmException(6, 'User not found');
+    return FmUserStats.parse(Map<String, dynamic>.from(u));
+  }
+
+  static String _chartMethod(ChartKind kind, {required bool weekly}) {
+    final k = switch (kind) {
+      ChartKind.artists => 'Artist',
+      ChartKind.albums => 'Album',
+      ChartKind.tracks => 'Track',
+    };
+    return weekly ? 'user.getWeekly${k}Chart' : 'user.getTop${k}s';
+  }
+
+  /// The [limit] most played artists, albums or tracks of [period], most played first, and how many there are in all.
+  Future<ChartList> topChart(
+    ChartKind kind,
+    ChartPeriod period, {
+    int limit = 100,
+  }) async {
+    final j = await _call(_chartMethod(kind, weekly: false), {
+      'user': _user(),
+      'period': period.apiName,
+      'limit': '$limit',
+    }, signed: false);
+    final rows = parseChart(kind, j);
+    return ChartList(rows, parseChartTotal(kind, j) ?? rows.length);
+  }
+
+  /// Everything played between [from] and [to] (Unix seconds), most played first. Not paged: Last.fm sends the lot, which
+  /// for a year can be thousands of entries, so it gets longer than other calls.
+  Future<List<ChartRow>> rangeChart(ChartKind kind, int from, int to) async =>
+      parseChart(
+        kind,
+        await _call(
+          _chartMethod(kind, weekly: true),
+          {'user': _user(), 'from': '$from', 'to': '$to'},
+          signed: false,
+          timeout: const Duration(seconds: 45),
+        ),
+      );
+
+  /// The whole chart of a named [period], not just the top: user.getTop* a thousand entries to a page, up to [maxPages]
+  /// pages. [onProgress] hears the pages done of the pages there are.
+  Future<ChartList> topChartAll(
+    ChartKind kind,
+    ChartPeriod period, {
+    int maxPages = 40,
+    void Function(int done, int pages)? onProgress,
+  }) async {
+    final rows = <ChartRow>[];
+    var total = 0, pages = 1;
+    for (var page = 1; page <= pages && page <= maxPages; page++) {
+      final j = await _call(
+        _chartMethod(kind, weekly: false),
+        {
+          'user': _user(),
+          'period': period.apiName,
+          'limit': '$weeklyChartCap',
+          'page': '$page',
+        },
+        signed: false,
+        timeout: const Duration(seconds: 60),
+      );
+      final box = j['top${_item(kind)}s'];
+      final attr = box is Map ? box['@attr'] as Map? : null;
+      total = fmInt(attr?['total']) ?? total;
+      pages = fmInt(attr?['totalPages']) ?? 1;
+      rows.addAll(parseChart(kind, j));
+      onProgress?.call(page, pages.clamp(1, maxPages));
+    }
+    return ChartList(rows, total == 0 ? rows.length : total);
+  }
+
+  static String _item(ChartKind kind) => switch (kind) {
+    ChartKind.artists => 'artist',
+    ChartKind.albums => 'album',
+    ChartKind.tracks => 'track',
+  };
+
+  /// Everything played between [from] and [to] (Unix seconds), however much it is. Last.fm cuts a reply to the top
+  /// [weeklyChartCap], so a range with more entries than that is asked for in halves (and those in halves, if need be)
+  /// and the parts are added up. At most three requests run at a time, and a range that would take more than [maxRequests]
+  /// fails (error -4) instead of going on for ever.
+  Future<List<ChartRow>> fullChart(
+    ChartKind kind,
+    int from,
+    int to, {
+    bool Function()? cancelled,
+    int maxRequests = 400,
+  }) async {
+    final user = _user();
+    final pieces = <List<ChartRow>>[];
+    var running = 0, asked = 0;
+    final waiting = <Completer<void>>[];
+    Future<void> enter() async {
+      if (running < 3) {
+        running++;
+        return;
+      }
+      final c = Completer<void>();
+      waiting.add(c);
+      await c.future;
+    }
+
+    void leave() {
+      if (waiting.isEmpty) {
+        running--;
+      } else {
+        waiting.removeAt(0).complete();
+      }
+    }
+
+    Future<void> part(int a, int b) async {
+      if (cancelled?.call() ?? false) throw LastFmException(-3, 'Cancelled');
+      if (++asked > maxRequests) {
+        throw LastFmException(-4, 'Too many requests for this range');
+      }
+      await enter();
+      List<ChartRow> rows;
+      try {
+        rows = parseChart(
+          kind,
+          await _call(
+            _chartMethod(kind, weekly: true),
+            {'user': user, 'from': '$a', 'to': '$b'},
+            signed: false,
+            timeout: const Duration(seconds: 60),
+          ),
+        );
+      } finally {
+        leave();
+      }
+      if (rows.length < weeklyChartCap || b - a <= 86400) {
+        pieces.add(rows);
+        return;
+      }
+      final mid = a + (b - a) ~/ 2;
+      await Future.wait([part(a, mid), part(mid, b)]);
+    }
+
+    await part(from, to);
+    return mergeCharts(kind, pieces);
+  }
+
+  /// How many scrobbles fall between [from] and [to] (Unix seconds; one cheap request: a page of one, and its total).
+  Future<int> scrobblesIn(int from, int to) async {
+    final j = await _call('user.getRecentTracks', {
+      'user': _user(),
+      'from': '$from',
+      'to': '$to',
+      'limit': '1',
+    }, signed: false);
+    final attr = (j['recenttracks'] as Map?)?['@attr'] as Map?;
+    return fmInt(attr?['total']) ?? 0;
+  }
+
+  Future<int> scrobblesBetween(DateTime from, DateTime to) => scrobblesIn(
+    from.millisecondsSinceEpoch ~/ 1000,
+    to.millisecondsSinceEpoch ~/ 1000,
+  );
+
+  /// Scrobbles per time slice of [span] (see [ChartSpan.slices]); the slices are counted three at a time, which Last.fm's
+  /// rate limit allows. The period before is counted too, with one more request, unless that fails or there is none. With
+  /// [compare] the slices of the period before are counted as well, one for each, which is what a bar chart that sets the
+  /// two periods side by side needs.
+  Future<ScrobbleGraph> scrobbleGraph(
+    ChartSpan span, {
+    DateTime? now,
+    bool compare = false,
+  }) async {
+    final at = now ?? DateTime.now();
+    DateTime? since;
+    if (span.period == ChartPeriod.overall) {
+      final reg = (stats ?? await fetchUserStats()).registered;
+      if (reg != null) since = DateTime.fromMillisecondsSinceEpoch(reg * 1000);
+    }
+    final slices = span.slices(at, since: since);
+    final back = compare ? span.previousSlices(at, since: since) : null;
+    final counts = List<int>.filled(slices.length, 0);
+    final backCounts = List<int>.filled(back?.length ?? 0, 0);
+    var next = 0, failed = false;
+    final jobs = slices.length + backCounts.length;
+    Future<void> worker() async {
+      while (!failed && next < jobs) {
+        final i = next++;
+        try {
+          if (i < slices.length) {
+            counts[i] = await scrobblesBetween(slices[i].$1, slices[i].$2);
+          } else {
+            final b = back![i - slices.length];
+            backCounts[i - slices.length] = await scrobblesBetween(b.$1, b.$2);
+          }
+        } on Object {
+          failed = true;
+          rethrow;
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 3; i++) worker()]);
+    int? before;
+    if (back != null) {
+      before = backCounts.fold<int>(0, (s, n) => s + n);
+    } else {
+      final prev = span.previous(at);
+      if (prev != null) {
+        try {
+          before = await scrobblesIn(prev.$1, prev.$2);
+        } on Object catch (e) {
+          debugPrint('Last.fm: no count for the period before: $e');
+        }
+      }
+    }
+    return ScrobbleGraph(
+      [
+        for (var i = 0; i < slices.length; i++)
+          GraphBar(slices[i].$1, slices[i].$2, counts[i]),
+      ],
+      DateTime.now(),
+      previousTotal: before,
+      previous: back == null ? null : backCounts,
+    );
+  }
+
+  /// The tags of an artist, each with how strongly it is tied to it (0 to 100).
+  Future<List<FmTag>> artistTags(String artist) async => parseTopTags(
+    await _call('artist.getTopTags', {
+      'artist': artist,
+      'autocorrect': '1',
+    }, signed: false),
+  );
+
+  /// The scrobble made first between [from] and [to] (Unix seconds), or null when there is none: the last page of a
+  /// page-size-one listing, which Last.fm sorts newest first.
+  Future<FmEntry?> firstScrobble(int from, int to) async {
+    final total = await scrobblesIn(from, to);
+    if (total == 0) return null;
+    final j = await _call('user.getRecentTracks', {
+      'user': _user(),
+      'from': '$from',
+      'to': '$to',
+      'limit': '1',
+      'page': '$total',
+    }, signed: false);
+    for (final t in fmMaps((j['recenttracks'] as Map?)?['track'])) {
+      if ((t['@attr'] as Map?)?['nowplaying'] == 'true') continue;
+      return FmEntry(
+        fmText(t['artist']),
+        '${t['name'] ?? ''}',
+        album: fmText(t['album']),
+        playedAt: fmSecs((t['date'] as Map?)?['uts']),
+        image: fmImage(t['image']),
+      );
+    }
+    return null;
+  }
+
+  /// How many tracks the user loved between [from] and [to] (Unix seconds). Loved tracks come newest first, so it reads
+  /// pages until it is past [from]; all time is the total Last.fm states.
+  Future<int> lovedBetween(int from, int to, {bool all = false}) async {
+    var n = 0;
+    for (var page = 1; page <= 25; page++) {
+      final j = await _call('user.getLovedTracks', {
+        'user': _user(),
+        'limit': '200',
+        'page': '$page',
+      }, signed: false);
+      final box = j['lovedtracks'] as Map?;
+      final tracks = fmMaps(box?['track']);
+      if (all) return fmInt((box?['@attr'] as Map?)?['total']) ?? tracks.length;
+      var pastFrom = false;
+      for (final t in tracks) {
+        final at = fmInt((t['date'] as Map?)?['uts']) ?? 0;
+        if (at < from) {
+          pastFrom = true;
+          break;
+        }
+        if (at < to) n++;
+      }
+      final pages = fmInt((box?['@attr'] as Map?)?['totalPages']) ?? 1;
+      if (pastFrom || page >= pages) break;
+    }
+    return n;
+  }
+
+  /// How long a track is on average (seconds): the plays-weighted mean of the lengths Last.fm knows in the user's top 200
+  /// tracks of all time. Null when it knows none. Remembered, as it hardly changes.
+  Future<double?> averageTrackSeconds() async {
+    if (_avgSeconds != null) return _avgSeconds;
+    final j = await _call('user.getTopTracks', {
+      'user': _user(),
+      'period': 'overall',
+      'limit': '200',
+    }, signed: false);
+    var plays = 0, secs = 0.0;
+    for (final t in fmMaps((j['toptracks'] as Map?)?['track'])) {
+      final d = fmSecs(t['duration']), n = fmInt(t['playcount']) ?? 0;
+      if (d == null || n <= 0) continue;
+      plays += n;
+      secs += d * n;
+    }
+    return _avgSeconds = plays == 0 ? null : secs / plays;
+  }
+
+  double? _avgSeconds;
+
+  /// Reads every scrobble between [start] and [end] (Unix seconds), 200 to a page and three pages at a time, and counts
+  /// when they were made. [onProgress] hears how many pages are done of how many; [cancelled] stops it early (it then
+  /// throws). A page Last.fm fails on for a moment (see [isMomentary]) is tried again a few times.
+  Future<ScanResult> scanScrobbles(
+    int start,
+    int end, {
+    void Function(int done, int pages)? onProgress,
+    bool Function()? cancelled,
+    Duration retryAfter = const Duration(seconds: 2),
+  }) async {
+    final user = _user();
+    final b = ScanBuilder();
+    Future<int> read(int n) async {
+      // a page Last.fm fails on for a moment (too busy, an HTTP 503, "operation failed") is tried again a few times
+      final j = await retryMomentary(
+        () => _call(
+          'user.getRecentTracks',
+          {
+            'user': user,
+            'from': '$start',
+            'to': '$end',
+            'limit': '200',
+            'page': '$n',
+          },
+          signed: false,
+          timeout: const Duration(seconds: 30),
+        ),
+        wait: retryAfter,
+        tries: 5,
+        stop: cancelled,
+      );
+      final box = j['recenttracks'] as Map?;
+      for (final t in fmMaps(box?['track'])) {
+        if ((t['@attr'] as Map?)?['nowplaying'] == 'true') continue;
+        final ts = fmInt((t['date'] as Map?)?['uts']);
+        if (ts != null) b.add(ts);
+      }
+      return fmInt((box?['@attr'] as Map?)?['totalPages']) ?? 1;
+    }
+
+    final pages = await read(1);
+    var done = 1, next = 2, failed = false;
+    onProgress?.call(done, pages);
+    Future<void> worker() async {
+      while (!failed && next <= pages && !(cancelled?.call() ?? false)) {
+        final n = next++;
+        try {
+          await read(n);
+          onProgress?.call(++done, pages);
+        } on Object {
+          failed = true;
+          rethrow;
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 3; i++) worker()]);
+    if (cancelled?.call() ?? false) throw LastFmException(-3, 'Cancelled');
+    return b.build();
+  }
+
+  Map<String, dynamic> _info(Map<String, dynamic> reply, String key) {
+    final v = reply[key];
+    if (v is! Map) throw LastFmException(6, 'Not found on Last.fm');
+    return Map<String, dynamic>.from(v);
+  }
+
+  /// Details of a track. With a connected user they include how often that user played it and whether they love it.
+  Future<FmDetails> trackDetails(String artist, String track) async =>
+      FmDetails.parseTrack(
+        _info(
+          await _call('track.getInfo', {
+            'artist': artist,
+            'track': track,
+            'autocorrect': '1',
+            if (username.isNotEmpty) 'username': username,
+          }, signed: false),
+          'track',
+        ),
+      );
+
+  Future<FmDetails> artistDetails(String artist) async => FmDetails.parseArtist(
+    _info(
+      await _call('artist.getInfo', {
+        'artist': artist,
+        'autocorrect': '1',
+        if (username.isNotEmpty) 'username': username,
+      }, signed: false),
+      'artist',
+    ),
+  );
+
+  Future<FmDetails> albumDetails(String artist, String album) async =>
+      FmDetails.parseAlbum(
+        _info(
+          await _call('album.getInfo', {
+            'artist': artist,
+            'album': album,
+            'autocorrect': '1',
+            if (username.isNotEmpty) 'username': username,
+          }, signed: false),
+          'album',
+        ),
+      );
+
+  /// The most played tracks of an artist on Last.fm, most played first.
+  Future<List<FmItem>> artistTopTracks(String artist, {int limit = 50}) async =>
+      parseFmItems(
+        await _call('artist.getTopTracks', {
+          'artist': artist,
+          'limit': '$limit',
+          'autocorrect': '1',
+        }, signed: false),
+        'toptracks',
+        'track',
+      );
+
+  /// The most played albums of an artist on Last.fm, most played first.
+  Future<List<FmItem>> artistTopAlbums(String artist, {int limit = 50}) async =>
+      parseFmItems(
+        await _call('artist.getTopAlbums', {
+          'artist': artist,
+          'limit': '$limit',
+          'autocorrect': '1',
+        }, signed: false),
+        'topalbums',
+        'album',
+      );
+
+  /// Artists like [artist], the most alike first.
+  Future<List<FmItem>> similarArtists(String artist, {int limit = 50}) async =>
+      parseFmItems(
+        await _call('artist.getSimilar', {
+          'artist': artist,
+          'limit': '$limit',
+          'autocorrect': '1',
+        }, signed: false),
+        'similarartists',
+        'artist',
+      );
 
   List<PendingScrobble> get queue => [
     for (final j in lib.cfgGet<List>('lastfm.queue', const []))
@@ -334,6 +838,7 @@ class LastFm extends ChangeNotifier {
     Map<String, String> extra, {
     bool post = false,
     bool signed = true,
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     final params = {'method': method, 'api_key': apiKey, ...extra};
     if (signed) params['api_sig'] = sign(params, secret);
@@ -361,7 +866,7 @@ class LastFm extends ChangeNotifier {
         );
         req.add(utf8.encode(body));
       }
-      final res = await req.close().timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(timeout);
       status = res.statusCode;
       return res.transform(utf8.decoder).join();
     }
@@ -405,6 +910,8 @@ class LastFm extends ChangeNotifier {
   void disconnect() {
     recent = top = const [];
     historyAt = topAt = null;
+    stats = null;
+    statsError = null;
     lib.cfgSet('lastfm.session', '', notify: false);
     lib.cfgSet('lastfm.user', '', notify: false);
     lastError = null;

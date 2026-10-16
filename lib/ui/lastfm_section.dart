@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/i18n.dart';
 import '../core/lastfm.dart';
 import 'app_state.dart';
+import 'widgets.dart' show fmtInt, monthAbbr;
 
 /// Settings card for Last.fm: own API key + secret, browser authorisation, status and queue.
 const lastFmApiPage = 'https://www.last.fm/api/account/create';
@@ -27,6 +29,15 @@ class _LastFmSectionState extends State<LastFmSection> {
   String? message;
 
   LastFm get fm => app.lastfm;
+
+  @override
+  void initState() {
+    super.initState();
+    // after this frame: the refresh tells its listeners at once, and the page is still being built
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && fm.connected) unawaited(fm.refreshStatsIfStale());
+    });
+  }
 
   bool get _hasBoth =>
       key.text.trim().isNotEmpty && secret.text.trim().isNotEmpty;
@@ -70,6 +81,7 @@ class _LastFmSectionState extends State<LastFmSection> {
   Future<void> _finish() => _guard(() async {
     await fm.completeAuth(token!);
     token = null;
+    unawaited(fm.refreshStats());
   });
 
   @override
@@ -121,6 +133,8 @@ class _LastFmSectionState extends State<LastFmSection> {
                       tr('lastfm.pending', {'n': pending}),
                       style: TextStyle(color: cs.onSurfaceVariant),
                     ),
+                  const Divider(height: 28),
+                  _LastFmStats(fm),
                 ] else ...[
                   Text(
                     tr('lastfm.help'),
@@ -199,6 +213,105 @@ class _LastFmSectionState extends State<LastFmSection> {
           ),
         );
       },
+    );
+  }
+}
+
+/// The totals of the connected account: scrobbles, artists, albums and tracks (the figures on the Last.fm profile page).
+class _LastFmStats extends StatelessWidget {
+  const _LastFmStats(this.fm);
+  final LastFm fm;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final st = fm.stats;
+    Widget cell(String label, int? n, String key) => Column(
+      key: ValueKey(key),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          n == null ? '–' : fmtInt(n),
+          style: tt.headlineSmall?.copyWith(color: cs.primary),
+        ),
+        Text(label, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+      ],
+    );
+    final since = st?.registered == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(st!.registered! * 1000);
+    return Column(
+      key: const ValueKey('lastfm-stats'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr('lastfm.stats'),
+                style: tt.titleSmall?.copyWith(color: cs.primary),
+              ),
+            ),
+            if (fm.loadingStats)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              IconButton(
+                key: const ValueKey('lastfm-stats-refresh'),
+                tooltip: tr('lastfm.stats.refresh'),
+                icon: const Icon(Icons.refresh, size: 20),
+                onPressed: fm.refreshStats,
+              ),
+          ],
+        ),
+        Wrap(
+          spacing: 32,
+          runSpacing: 14,
+          children: [
+            cell(
+              tr('lastfm.stats.scrobbles'),
+              st?.scrobbles,
+              'lastfm-stat-scrobbles',
+            ),
+            cell(
+              tr('lastfm.stats.artists'),
+              st?.artists,
+              'lastfm-stat-artists',
+            ),
+            cell(tr('lastfm.stats.albums'), st?.albums, 'lastfm-stat-albums'),
+            cell(tr('lastfm.stats.tracks'), st?.tracks, 'lastfm-stat-tracks'),
+          ],
+        ),
+        if (since != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              tr('lastfm.stats.since', {
+                'date':
+                    '${monthAbbr[since.month - 1]} ${since.day}, ${since.year}',
+              }),
+              key: const ValueKey('lastfm-stats-since'),
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
+            ),
+          ),
+        if (fm.statsError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              fm.statsError!,
+              key: const ValueKey('lastfm-stats-error'),
+              style: TextStyle(color: cs.error, fontSize: 12),
+            ),
+          ),
+      ],
     );
   }
 }

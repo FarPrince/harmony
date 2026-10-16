@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../core/queue.dart';
 import 'app_state.dart';
 import 'audio_info.dart';
+import 'charts_view.dart';
 import 'expressive.dart';
 import 'flight.dart';
 import 'now_playing.dart';
@@ -518,6 +519,7 @@ class _ContentState extends State<_Content> {
         ),
         Kind.recent => historyPage(recent: true),
         Kind.most => historyPage(recent: false),
+        Kind.charts => ChartsView(),
         Kind.album => AlbumView(_dest.arg!),
         Kind.artist => ArtistView(_dest.arg!),
         Kind.genre => GenreView(_dest.arg!),
@@ -551,6 +553,7 @@ class Sidebar extends StatelessWidget {
       Icons.queue_music,
       'nav.mostPlayed',
     ),
+    Kind.charts: (Icons.bar_chart_outlined, Icons.bar_chart, 'nav.charts'),
   };
 
   @override

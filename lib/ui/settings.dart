@@ -94,6 +94,7 @@ class SettingsView extends StatelessWidget {
           Kind.added: 'nav.added',
           Kind.recent: 'nav.recent',
           Kind.most: 'nav.mostPlayed',
+          Kind.charts: 'nav.charts',
         };
 
         return ListView(
