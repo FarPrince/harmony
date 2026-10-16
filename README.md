@@ -67,7 +67,7 @@ Everything here is read from Last.fm; nothing is copied into the library or into
 - **Scrobble graph**: one request per bar (the total of a one-entry page), plus one for the period before. 1 week is 7 daily bars, 1 month 10 bars of 3 days, 3 months 13 weeks, 6 months 13 fortnights, 1 year a bar for each calendar month of the last 365 days (the first and last cut to the year, so the bars add up to it) and all time one bar per year (at most 15). A custom range gets a bar a day up to 15 days, about 12 bars up to 100 days, a bar a month up to 15 months, a quarter up to about 5 years, then a year. The first and last bar are cut to the range.
 - **Tags**: Last.fm's `user.getTopTags` only lists tags you have put on things yourself, which is usually nothing, so the cloud is made from your listening instead: the tags of the 30 artists you played most in the period (`artist.getTopTags`, kept for a month), each artist giving its plays to its top five tags in proportion to how strongly the tag is tied to it. Tags about the listener ("seen live", "favorites") are left out. A tag that is also a genre in the library opens that genre; the others open Last.fm's tag page.
 - **Rows**: an artist, album or song that is in the library opens its page (a song plays, and the chart is the queue); the others open the Last.fm details. The "i" button always opens the details.
-- **Report**: built from the same API, part by part (each part shows as soon as it is there, a part that fails is named and the others still show, a momentary Last.fm failure is tried again up to three times). The layout follows Last.fm's year-in-music page.
+- **Report**: built from the same API, part by part (the top of the page, the counts and the three lists, one after the other; then the rest of it all at once, with a limit of five requests on their way; each part shows as soon as it is there, a part that fails is named and the others still show, a momentary Last.fm failure is tried again up to three times). The layout follows Last.fm's year-in-music page.
   - *Overview*: the scrobbles as one number with the change against the period before, and bars of every slice of the period next to the matching slice of the period before (the count above each, the time under it).
   - *Artists, albums, tracks*: how many were played (exact: Last.fm's own lists a thousand entries to a request, or the parts of a custom range added up) against the period before, the plays of the top 24 as little bars, the top entry, the next four, and **how much was new**. An entry is new when its plays of all time are its plays of the period, so none came before it (for a period that ended earlier, the plays since are taken off first); that needs the lists of all time, which are read once and kept for 12 hours.
   - *Did you know?*: the first track you scrobbled in the period, and the word most track titles share.
@@ -113,7 +113,7 @@ They are ignored while you type in a field or a dialog is open.
 export PATH=$HOME/development/flutter/bin:$PATH
 dart format lib test integration_test test_driver
 flutter analyze
-scripts/with-private-bus.sh flutter test   # 274 tests
+scripts/with-private-bus.sh flutter test   # 290 tests
 ```
 
 - Run the tests inside a private D-Bus session: the MPRIS, portal and accent tests talk to a real D-Bus session. They must never run on your own session bus, or the real file chooser would open on your screen (those tests skip themselves without a private bus). `scripts/with-private-bus.sh COMMAND` is `dbus-run-session -- COMMAND` plus a cleanup step: `dbus-run-session` stops only the bus, so the services it started (`ksecretd`, `xdg-desktop-portal`) keep running and every plain run leaves a couple behind (about 25 MB each; a day of test runs piled up to over 100 of them). The script stops everything that carries the session's bus address when the command ends, and nothing else. `scripts/perf.sh` uses it too.
@@ -129,6 +129,8 @@ The goal is no frame over the 16.7 ms budget (60 fps) in any interaction. What k
 - Lists never rebuild what did not change. Sorted lists are memoized per library revision, a track row listens only to "is this the playing track", hidden pages stop rebuilding while Now playing is open, and the lyrics build a window around the current line instead of all lines.
 - Font weights are laid out once at startup (`lib/ui/warmup.dart`); the first use of each weight otherwise costs about 9 ms on Linux.
 - Images decode into a few fixed size buckets, so resizing a grid or animating the sidebar never re-decodes covers.
+- Charts and the report: what the library has for a chart's rows (a file to play, an album or artist page) comes from indexes built once per library revision (`Library.historyItems`, `artistNamed`, `albumOf`, `albumExactly`) instead of a scan of the whole library per row, and `norm` takes the cheap path for names with no accented letter. A chart's rows are built again only when the chart, the library or the rows' inputs change, not at every step of a load; the cards at rest are not rebuilt while one card grows. Every report card, the graph and the tag cloud paint on their own layer, and the painters repaint only when their data changed, so scrolling the report or a load going on in one card does not paint the rest again.
+- Last.fm replies: a reply over 64 KB (a page of a thousand chart entries is some 800 KB) is read into JSON on a background isolate, the pages of a long list after the first are asked for three at a time, and no more than five bulk requests are on their way at once whatever asks for them (a report, a scan and the charts each work three at a time on their own); what the user waits for (details, signing in, scrobbling) is never held up behind them. The report shows its top parts one after the other and reads the rest, and every scrobble, at the same time. The chart cache is saved once for the parts that finish together, after the page has them, and the artists' tags only when they changed.
 
 Measure it with the off-screen benchmark. It uses a private D-Bus session and a virtual KWin display (no window appears on your desktop), a copy of your library and a fake audio backend, so nothing plays:
 
@@ -138,7 +140,7 @@ PERF_DPR=1.5 scripts/perf.sh <label>       # lay out at a typical HiDPI laptop s
 PERF_SIZE=860x820 scripts/perf.sh <label>  # a narrow window
 ```
 
-Other switches: `PERF_CPU=slug,slug` (CPU samples per scenario), `PERF_TRACE=slug` (timeline), `PERF_NOWARM=1`, `HARMONY_IMPELLER=0` (Skia instead of Impeller). `scripts/trace_summary.py` summarizes a timeline. Do not run tests or the analyzer while it runs, and check the machine is quiet first: other load skews the numbers. Environment variables the app itself reads: `HARMONY_DATA` (data folder), `HARMONY_WINDOW_SIZE` (`WxH`) and `HARMONY_HEADERBAR=1` (GTK header bar).
+The last scenarios open Charts, a chart on its own, the details popup and the report against `integration_test/fake_lastfm_server.dart`, a stand-in for Last.fm on an isolate of its own (a big account's worth of replies, with names from your library; nothing leaves the machine). `PERF_CHARTS=0` leaves them out. Other switches: `PERF_CPU=slug,slug` (CPU samples per scenario), `PERF_TRACE=slug` (timeline), `PERF_NOWARM=1`, `HARMONY_IMPELLER=0` (Skia instead of Impeller). `scripts/trace_summary.py` summarizes a timeline. Do not run tests or the analyzer while it runs, and check the machine is quiet first: other load skews the numbers. Environment variables the app itself reads: `HARMONY_DATA` (data folder), `HARMONY_WINDOW_SIZE` (`WxH`) and `HARMONY_HEADERBAR=1` (GTK header bar).
 
 ### Packaging
 
@@ -156,7 +158,7 @@ lib/ui/          shell, pages, Now playing, panels, settings, and the Expressive
 linux/           GTK runner (window, icon lookup)
 assets/icon/     app icon (SVG, plus PNG renders for the bundle)
 test/            unit and widget tests (a fake audio backend in helpers.dart)
-integration_test/, test_driver/, scripts/perf.sh   the off-screen frame-time benchmark
+integration_test/, test_driver/, scripts/perf.sh   the off-screen frame-time benchmark (and its fake Last.fm)
 packaging/       RPM spec
 scripts/         install, RPM build, icon and sample-music generators
 ```

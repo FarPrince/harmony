@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../core/i18n.dart';
@@ -77,9 +78,12 @@ class ReportView extends StatelessWidget {
                     ],
                   )
                 : Column(children: [a, const SizedBox(height: 12), b]);
+            // Every card paints on a layer of its own: the page is one long column, and without them everything on it would be
+            // painted again each time any of it changes, or it scrolls.
+            Widget own(Widget card) => RepaintBoundary(child: card);
             final kinds = [
               for (final k in ChartKind.values)
-                _KindCard(kind: k, rd: rd, loading: rc.loading),
+                own(_KindCard(kind: k, rd: rd, loading: rc.loading)),
             ];
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -108,7 +112,7 @@ class ReportView extends StatelessWidget {
                       style: TextStyle(color: cs.error, fontSize: 12),
                     ),
                   ),
-                _Overview(rd: rd, days: days, loading: rc.loading),
+                own(_Overview(rd: rd, days: days, loading: rc.loading)),
                 const SizedBox(height: 12),
                 wide
                     ? Row(
@@ -128,9 +132,9 @@ class ReportView extends StatelessWidget {
                           ],
                         ],
                       ),
-                _DidYouKnow(rd: rd),
+                own(_DidYouKnow(rd: rd)),
                 const SizedBox(height: 12),
-                _ScanBar(span: span, rc: rc, rd: rd),
+                own(_ScanBar(span: span, rc: rc, rd: rd)),
                 const SizedBox(height: 12),
                 two(
                   _Weekly(rd: rd, scanning: rc.scanning),
@@ -146,7 +150,7 @@ class ReportView extends StatelessWidget {
                   flexB: 3,
                 ),
                 const SizedBox(height: 12),
-                _Facts(rd: rd, days: days, calendarDays: calendarDays),
+                own(_Facts(rd: rd, days: days, calendarDays: calendarDays)),
                 if (rd?.scan != null && days <= 400) ...[
                   const SizedBox(height: 12),
                   _DailyCard(scan: rd!.scan!, span: span),
@@ -178,36 +182,38 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      key: ValueKey(cardKey),
-      color: cs.surfaceContainer,
-      shape: Shapes.rect(Shapes.xl),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
+    return RepaintBoundary(
+      child: Material(
+        key: ValueKey(cardKey),
+        color: cs.surfaceContainer,
+        shape: Shapes.rect(Shapes.xl),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+              if (desc != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
                   child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleMedium,
+                    desc!,
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
                   ),
                 ),
-              ],
-            ),
-            if (desc != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  desc!,
-                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
-                ),
-              ),
-            const SizedBox(height: 12),
-            child,
-          ],
+              const SizedBox(height: 12),
+              child,
+            ],
+          ),
         ),
       ),
     );
@@ -1281,7 +1287,10 @@ class _ClockPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ClockPainter old) =>
-      old.values != values || old.on != on || old.track != track;
+      !listEquals(old.values, values) ||
+      old.on != on ||
+      old.track != track ||
+      old.text != text;
 }
 
 // ───────────── tags over time ─────────────
@@ -1494,7 +1503,10 @@ class _StreamPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StreamPainter old) =>
-      old.series != series || old.labels != labels;
+      old.series != series ||
+      !listEquals(old.labels, labels) ||
+      !listEquals(old.colors, colors) ||
+      old.text != text;
 }
 
 // ───────────── music ratio and fingerprint ─────────────
@@ -1741,7 +1753,12 @@ class _RadarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RadarPainter old) => old.values != values;
+  bool shouldRepaint(_RadarPainter old) =>
+      !listEquals(old.values, values) ||
+      !listEquals(old.labels, labels) ||
+      old.on != on ||
+      old.grid != grid ||
+      old.text != text;
 }
 
 // ───────────── quick facts ─────────────

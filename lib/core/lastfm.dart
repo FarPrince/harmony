@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'io_pool.dart';
 import 'lastfm_data.dart';
 import 'library.dart';
 import 'models.dart';
@@ -17,8 +19,6 @@ class LastFmException implements Exception {
   String toString() => 'Last.fm error $code: $message';
 }
 
-/// One entry of the user's Last.fm history: a scrobble (with when it was played), or a top track (with its play count).
-/// Everything Last.fm sends for it is kept: album, cover picture, length.
 /// Failures that pass: Last.fm's own operation failed (8), service offline (11), temporarily unavailable (16) and rate
 /// limit (29), a reply that is not an answer at all (-1: its servers now and then send an HTTP 502 or 503) and a request
 /// that took too long.
@@ -46,6 +46,16 @@ Future<T> retryMomentary<T>(
   }
 }
 
+/// Last.fm's reply as JSON.
+Object? _readJson(Uint8List bytes) => jsonDecode(utf8.decode(bytes));
+
+/// The same on a background isolate (see [LastFm._bigReply]). A function of its own, so that the job takes nothing with it
+/// but the bytes: a closure made inside a method would take the client (and its sockets) along, which cannot be sent.
+Future<Object?> _readJsonAway(Uint8List bytes) =>
+    ioPool.run(() => _readJson(bytes));
+
+/// One entry of the user's Last.fm history: a scrobble (with when it was played), or a top track (with its play count).
+/// Everything Last.fm sends for it is kept: album, cover picture, length.
 class FmEntry {
   const FmEntry(
     this.artist,
@@ -382,39 +392,57 @@ class LastFm extends ChangeNotifier {
           _chartMethod(kind, weekly: true),
           {'user': _user(), 'from': '$from', 'to': '$to'},
           signed: false,
+          bulk: true,
           timeout: const Duration(seconds: 45),
         ),
       );
 
   /// The whole chart of a named [period], not just the top: user.getTop* a thousand entries to a page, up to [maxPages]
-  /// pages. [onProgress] hears the pages done of the pages there are.
+  /// pages. The first page says how many there are; the others are asked for three at a time. [onProgress] hears the pages
+  /// done of the pages there are.
   Future<ChartList> topChartAll(
     ChartKind kind,
     ChartPeriod period, {
     int maxPages = 40,
     void Function(int done, int pages)? onProgress,
   }) async {
-    final rows = <ChartRow>[];
-    var total = 0, pages = 1;
-    for (var page = 1; page <= pages && page <= maxPages; page++) {
-      final j = await _call(
-        _chartMethod(kind, weekly: false),
-        {
-          'user': _user(),
-          'period': period.apiName,
-          'limit': '$weeklyChartCap',
-          'page': '$page',
-        },
-        signed: false,
-        timeout: const Duration(seconds: 60),
-      );
-      final box = j['top${_item(kind)}s'];
-      final attr = box is Map ? box['@attr'] as Map? : null;
-      total = fmInt(attr?['total']) ?? total;
-      pages = fmInt(attr?['totalPages']) ?? 1;
-      rows.addAll(parseChart(kind, j));
-      onProgress?.call(page, pages.clamp(1, maxPages));
+    final user = _user();
+    Future<Map<String, dynamic>> page(int n) => _call(
+      _chartMethod(kind, weekly: false),
+      {
+        'user': user,
+        'period': period.apiName,
+        'limit': '$weeklyChartCap',
+        'page': '$n',
+      },
+      signed: false,
+      bulk: true,
+      timeout: const Duration(seconds: 60),
+    );
+    final first = await page(1);
+    final box = first['top${_item(kind)}s'];
+    final attr = box is Map ? box['@attr'] as Map? : null;
+    final total = fmInt(attr?['total']) ?? 0;
+    final pages = (fmInt(attr?['totalPages']) ?? 1).clamp(1, maxPages);
+    final parts = List<List<ChartRow>>.filled(pages, const []);
+    parts[0] = parseChart(kind, first);
+    var done = 1, next = 2, failed = false;
+    onProgress?.call(done, pages);
+    Future<void> worker() async {
+      while (!failed && next <= pages) {
+        final n = next++;
+        try {
+          parts[n - 1] = parseChart(kind, await page(n));
+          onProgress?.call(++done, pages);
+        } on Object {
+          failed = true;
+          rethrow;
+        }
+      }
     }
+
+    await Future.wait([for (var i = 0; i < 3; i++) worker()]);
+    final rows = [for (final p in parts) ...p];
     return ChartList(rows, total == 0 ? rows.length : total);
   }
 
@@ -471,6 +499,7 @@ class LastFm extends ChangeNotifier {
             _chartMethod(kind, weekly: true),
             {'user': user, 'from': '$a', 'to': '$b'},
             signed: false,
+            bulk: true,
             timeout: const Duration(seconds: 60),
           ),
         );
@@ -491,12 +520,12 @@ class LastFm extends ChangeNotifier {
 
   /// How many scrobbles fall between [from] and [to] (Unix seconds; one cheap request: a page of one, and its total).
   Future<int> scrobblesIn(int from, int to) async {
-    final j = await _call('user.getRecentTracks', {
-      'user': _user(),
-      'from': '$from',
-      'to': '$to',
-      'limit': '1',
-    }, signed: false);
+    final j = await _call(
+      'user.getRecentTracks',
+      {'user': _user(), 'from': '$from', 'to': '$to', 'limit': '1'},
+      signed: false,
+      bulk: true,
+    );
     final attr = (j['recenttracks'] as Map?)?['@attr'] as Map?;
     return fmInt(attr?['total']) ?? 0;
   }
@@ -571,24 +600,32 @@ class LastFm extends ChangeNotifier {
 
   /// The tags of an artist, each with how strongly it is tied to it (0 to 100).
   Future<List<FmTag>> artistTags(String artist) async => parseTopTags(
-    await _call('artist.getTopTags', {
-      'artist': artist,
-      'autocorrect': '1',
-    }, signed: false),
+    await _call(
+      'artist.getTopTags',
+      {'artist': artist, 'autocorrect': '1'},
+      signed: false,
+      bulk: true,
+    ),
   );
 
   /// The scrobble made first between [from] and [to] (Unix seconds), or null when there is none: the last page of a
-  /// page-size-one listing, which Last.fm sorts newest first.
-  Future<FmEntry?> firstScrobble(int from, int to) async {
-    final total = await scrobblesIn(from, to);
+  /// page-size-one listing, which Last.fm sorts newest first. With the number of scrobbles in the range ([total]) at hand,
+  /// that is not asked for again.
+  Future<FmEntry?> firstScrobble(int from, int to, {int? total}) async {
+    total ??= await scrobblesIn(from, to);
     if (total == 0) return null;
-    final j = await _call('user.getRecentTracks', {
-      'user': _user(),
-      'from': '$from',
-      'to': '$to',
-      'limit': '1',
-      'page': '$total',
-    }, signed: false);
+    final j = await _call(
+      'user.getRecentTracks',
+      {
+        'user': _user(),
+        'from': '$from',
+        'to': '$to',
+        'limit': '1',
+        'page': '$total',
+      },
+      signed: false,
+      bulk: true,
+    );
     for (final t in fmMaps((j['recenttracks'] as Map?)?['track'])) {
       if ((t['@attr'] as Map?)?['nowplaying'] == 'true') continue;
       return FmEntry(
@@ -607,11 +644,12 @@ class LastFm extends ChangeNotifier {
   Future<int> lovedBetween(int from, int to, {bool all = false}) async {
     var n = 0;
     for (var page = 1; page <= 25; page++) {
-      final j = await _call('user.getLovedTracks', {
-        'user': _user(),
-        'limit': '200',
-        'page': '$page',
-      }, signed: false);
+      final j = await _call(
+        'user.getLovedTracks',
+        {'user': _user(), 'limit': '200', 'page': '$page'},
+        signed: false,
+        bulk: true,
+      );
       final box = j['lovedtracks'] as Map?;
       final tracks = fmMaps(box?['track']);
       if (all) return fmInt((box?['@attr'] as Map?)?['total']) ?? tracks.length;
@@ -634,11 +672,12 @@ class LastFm extends ChangeNotifier {
   /// tracks of all time. Null when it knows none. Remembered, as it hardly changes.
   Future<double?> averageTrackSeconds() async {
     if (_avgSeconds != null) return _avgSeconds;
-    final j = await _call('user.getTopTracks', {
-      'user': _user(),
-      'period': 'overall',
-      'limit': '200',
-    }, signed: false);
+    final j = await _call(
+      'user.getTopTracks',
+      {'user': _user(), 'period': 'overall', 'limit': '200'},
+      signed: false,
+      bulk: true,
+    );
     var plays = 0, secs = 0.0;
     for (final t in fmMaps((j['toptracks'] as Map?)?['track'])) {
       final d = fmSecs(t['duration']), n = fmInt(t['playcount']) ?? 0;
@@ -676,6 +715,7 @@ class LastFm extends ChangeNotifier {
             'page': '$n',
           },
           signed: false,
+          bulk: true,
           timeout: const Duration(seconds: 30),
         ),
         wait: retryAfter,
@@ -719,18 +759,29 @@ class LastFm extends ChangeNotifier {
   }
 
   /// Details of a track. With a connected user they include how often that user played it and whether they love it.
-  Future<FmDetails> trackDetails(String artist, String track) async =>
-      FmDetails.parseTrack(
-        _info(
-          await _call('track.getInfo', {
-            'artist': artist,
-            'track': track,
-            'autocorrect': '1',
-            if (username.isNotEmpty) 'username': username,
-          }, signed: false),
-          'track',
-        ),
-      );
+  Future<FmDetails> trackDetails(String artist, String track) =>
+      _trackInfo(artist, track);
+
+  Future<FmDetails> _trackInfo(
+    String artist,
+    String track, {
+    bool bulk = false,
+  }) async => FmDetails.parseTrack(
+    _info(
+      await _call(
+        'track.getInfo',
+        {
+          'artist': artist,
+          'track': track,
+          'autocorrect': '1',
+          if (username.isNotEmpty) 'username': username,
+        },
+        signed: false,
+        bulk: bulk,
+      ),
+      'track',
+    ),
+  );
 
   final Map<String, Future<String?>> _trackCovers = {};
   int _coversBusy = 0;
@@ -758,7 +809,7 @@ class LastFm extends ChangeNotifier {
       }
       _coversBusy++;
       try {
-        return (await trackDetails(artist, track)).image;
+        return (await _trackInfo(artist, track, bulk: true)).image;
       } on Object {
         _trackCovers.remove(key); // not remembered: it is asked again next time
         return null;
@@ -874,13 +925,62 @@ class LastFm extends ChangeNotifier {
     return md5.convert(utf8.encode(sb.toString())).toString();
   }
 
+  /// Requests of the bulk kind (see [_call]) that are on their way at once, over everything the app asks of Last.fm: the
+  /// report, a scan and the charts each ask three at a time on their own, and together that would be a burst the service
+  /// answers with its rate limit.
+  static const _maxBulk = 5;
+  int _bulkBusy = 0;
+  final _bulkWaiting = <Completer<void>>[];
+
+  Future<void> _bulkEnter() async {
+    if (_bulkBusy < _maxBulk) {
+      _bulkBusy++;
+      return;
+    }
+    final turn = Completer<void>();
+    _bulkWaiting.add(turn);
+    await turn.future; // the place is handed over, still counted
+  }
+
+  void _bulkLeave() {
+    if (_bulkWaiting.isEmpty) {
+      _bulkBusy--;
+    } else {
+      _bulkWaiting.removeAt(0).complete();
+    }
+  }
+
+  /// A reply longer than this is read into JSON on a background isolate: a page of a thousand chart entries is some 800 KB,
+  /// which takes the UI thread over a frame to read.
+  static const _bigReply = 64 * 1024;
+
+  /// Calls [method]. A [bulk] call is one of many that a long job makes (pages of a chart, slices of a graph, a scan): it
+  /// waits for a place among [_maxBulk], so that those jobs together do not flood Last.fm, and what the user is waiting for
+  /// (details, scrobbling, signing in) is never held up behind them.
   Future<Map<String, dynamic>> _call(
     String method,
     Map<String, String> extra, {
     bool post = false,
     bool signed = true,
+    bool bulk = false,
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    if (!bulk) return _send(method, extra, post, signed, timeout);
+    await _bulkEnter();
+    try {
+      return await _send(method, extra, post, signed, timeout);
+    } finally {
+      _bulkLeave();
+    }
+  }
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    Map<String, String> extra,
+    bool post,
+    bool signed,
+    Duration timeout,
+  ) async {
     final params = {'method': method, 'api_key': apiKey, ...extra};
     if (signed) params['api_sig'] = sign(params, secret);
     params['format'] = 'json';
@@ -891,7 +991,7 @@ class LastFm extends ChangeNotifier {
               '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
         )
         .join('&');
-    Future<String> send() async {
+    Future<Uint8List> send() async {
       final HttpClientRequest req = post
           ? await _http.postUrl(Uri.parse(baseUrl))
           : await _http.getUrl(Uri.parse('$baseUrl?$body'));
@@ -909,26 +1009,35 @@ class LastFm extends ChangeNotifier {
       }
       final res = await req.close().timeout(timeout);
       status = res.statusCode;
-      return res.transform(utf8.decoder).join();
+      final bytes = BytesBuilder();
+      await for (final chunk in res) {
+        bytes.add(chunk);
+      }
+      return bytes.takeBytes();
     }
 
-    String text;
+    Uint8List bytes;
     try {
-      text = await send();
+      bytes = await send();
     } on HttpException {
-      text = await send(); // a pooled keep-alive connection can be stale after the server restarted
+      bytes = await send(); // a pooled keep-alive connection can be stale after the server restarted
     } on SocketException catch (e) {
       if (e.osError?.errorCode == 111) rethrow; // refused: genuinely offline
-      text = await send();
+      bytes = await send();
     }
     Map<String, dynamic> json;
     try {
-      json = jsonDecode(text) as Map<String, dynamic>;
+      json =
+          (bytes.length > _bigReply
+                  ? await _readJsonAway(bytes)
+                  : _readJson(bytes))
+              as Map<String, dynamic>;
     } catch (_) {
       throw LastFmException(-1, 'Bad response (HTTP $status)');
     }
-    if (json['error'] != null)
+    if (json['error'] != null) {
       throw LastFmException(json['error'] as int, '${json['message']}');
+    }
     return json;
   }
 

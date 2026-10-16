@@ -27,7 +27,7 @@ class ChartsController extends ChangeNotifier {
       lib,
       retryAfter: retryAfter,
       artistTags: tagsOfArtist,
-      saveArtistTags: _writeCache,
+      saveArtistTags: _writeArtistTags,
     );
     report.addListener(notifyListeners);
   }
@@ -247,6 +247,7 @@ class ChartsController extends ChangeNotifier {
       _loadingCharts.add(kind);
       _chartErrors.remove(kind);
       notifyListeners();
+      var loaded = false;
       try {
         final (rows, unique, compared) = await retryMomentary(
           () => _fetchChart(kind, sp, key),
@@ -260,13 +261,14 @@ class ChartsController extends ChangeNotifier {
           compared: compared,
           unique: unique,
         );
-        await _writeCache();
+        loaded = true;
       } on Object catch (e) {
         if (user == _user) _chartErrors[kind] = _message(e);
       } finally {
         _loadingCharts.remove(kind);
         notifyListeners();
       }
+      if (loaded) await _writeCache(); // after the page has it
     });
   }
 
@@ -278,6 +280,7 @@ class ChartsController extends ChangeNotifier {
       graphLoading = true;
       graphError = null;
       notifyListeners();
+      var loaded = false;
       try {
         final g = await retryMomentary(
           () => fm.scrobbleGraph(sp),
@@ -286,13 +289,14 @@ class ChartsController extends ChangeNotifier {
         );
         if (user != _user) return;
         _graphs[sp.key] = g;
-        await _writeCache();
+        loaded = true;
       } on Object catch (e) {
         if (user == _user) graphError = _message(e);
       } finally {
         graphLoading = false;
         notifyListeners();
       }
+      if (loaded) await _writeCache();
     });
   }
 
@@ -306,6 +310,15 @@ class ChartsController extends ChangeNotifier {
         DateTime.now().difference(hit.at) < const Duration(days: 30)) {
       return hit.tags;
     }
+    // the same artist is in the top of several slices of a period: the slices read at the same time ask once
+    return _tagsAsked[key] ??= _readTagsOf(artist, key).whenComplete(() {
+      _tagsAsked.remove(key);
+    });
+  }
+
+  final Map<String, Future<List<FmTag>>> _tagsAsked = {};
+
+  Future<List<FmTag>> _readTagsOf(String artist, String key) async {
     final kept = (await retryMomentary(
       () => fm.artistTags(artist),
       wait: retryAfter,
@@ -313,6 +326,7 @@ class ChartsController extends ChangeNotifier {
     )).take(8).toList();
     _artistTags[key] = (at: DateTime.now(), tags: kept);
     _artistTagsReadAt ??= DateTime.now();
+    _tagsDirty = true;
     return kept;
   }
 
@@ -326,6 +340,7 @@ class ChartsController extends ChangeNotifier {
       tagsLoading = true;
       tagsDone = tagsTotal = 0;
       notifyListeners();
+      var loaded = false;
       try {
         await _loadChart(
           ChartKind.artists,
@@ -359,7 +374,7 @@ class ChartsController extends ChangeNotifier {
               if (slots[i] != null) (top[i].playcount, slots[i]!),
           ]),
         );
-        await _writeCache();
+        loaded = true;
       } on Object catch (e) {
         debugPrint(
           'Last.fm: no tag cloud: $e',
@@ -368,6 +383,7 @@ class ChartsController extends ChangeNotifier {
         tagsLoading = false;
         notifyListeners();
       }
+      if (loaded) await _writeCache();
     });
   }
 
@@ -425,49 +441,77 @@ class ChartsController extends ChangeNotifier {
     }
   }
 
-  Future<void> _writing = Future.value();
+  bool _chartsDirty = false, _tagsDirty = false;
+  Future<void>? _writing;
 
-  /// One write at a time (the parts finish independently, and a write goes through one temporary file), and a failed write
-  /// only means the next start has nothing cached: it is not an error of the part that was just loaded.
-  Future<void> _writeCache() => _writing = _writing.then((_) async {
+  /// Saves the charts, graphs and clouds. One write at a time (a write goes through one temporary file): what finishes while
+  /// one is on its way is saved by the next, which is one write for them all. Resolves when what was changed before the call
+  /// is saved. A failed write only means the next start has nothing cached: it is not an error of the part just loaded.
+  Future<void> _writeCache() {
+    _chartsDirty = true;
+    return _writing ??= _flush();
+  }
+
+  /// Saves the artists' tags alone (the report reads them for the slices of a period; the rest has not changed).
+  Future<void> _writeArtistTags() => _writing ??= _flush();
+
+  Future<void> _flush() async {
+    // not at once: whoever finishes in this very moment is saved with this write, and [_writing] is set by the time this
+    // is over
+    await Future<void>.value();
     try {
-      // the custom ranges pile up: keep the 12 used last of each
-      void trim(Map<String, Object?> m) {
-        final keys = m.keys.where((k) => k.contains('custom:')).toList();
-        for (var i = 0; i < keys.length - 12; i++) {
-          m.remove(keys[i]);
+      while (_chartsDirty || _tagsDirty) {
+        final charts = _chartsDirty,
+            tags = _tagsDirty && _artistTagsReadAt != null;
+        _chartsDirty = _tagsDirty = false;
+        try {
+          if (charts) {
+            // the custom ranges pile up: keep the 12 used last of each
+            void trim(Map<String, Object?> m) {
+              final keys = m.keys.where((k) => k.contains('custom:')).toList();
+              for (var i = 0; i < keys.length - 12; i++) {
+                m.remove(keys[i]);
+              }
+            }
+
+            trim(_charts);
+            trim(_graphs);
+            trim(_tags);
+            await lib.store.write('lastfm_charts', {
+              'user': _user,
+              'charts': {
+                for (final e in _charts.entries) e.key: e.value.toJson(),
+              },
+              'graphs': {
+                for (final e in _graphs.entries) e.key: e.value.toJson(),
+              },
+              'tags': {
+                for (final e in _tags.entries)
+                  e.key: {
+                    'at': e.value.at.millisecondsSinceEpoch,
+                    'list': [for (final t in e.value.list) t.toJson()],
+                  },
+              },
+            });
+          }
+          if (tags) {
+            // not tied to the account: an artist has the same tags for everyone
+            await lib.store.write('lastfm_artist_tags', {
+              for (final e in _artistTags.entries)
+                e.key: {
+                  'at': e.value.at.millisecondsSinceEpoch,
+                  'tags': [for (final t in e.value.tags) t.toJson()],
+                },
+            });
+          }
+        } on Object catch (e) {
+          debugPrint('Last.fm: could not save the chart cache: $e');
         }
       }
-
-      trim(_charts);
-      trim(_graphs);
-      trim(_tags);
-      await lib.store.write('lastfm_charts', {
-        'user': _user,
-        'charts': {for (final e in _charts.entries) e.key: e.value.toJson()},
-        'graphs': {for (final e in _graphs.entries) e.key: e.value.toJson()},
-        'tags': {
-          for (final e in _tags.entries)
-            e.key: {
-              'at': e.value.at.millisecondsSinceEpoch,
-              'list': [for (final t in e.value.list) t.toJson()],
-            },
-        },
-      });
-      if (_artistTagsReadAt != null) {
-        // not tied to the account: an artist has the same tags for everyone
-        await lib.store.write('lastfm_artist_tags', {
-          for (final e in _artistTags.entries)
-            e.key: {
-              'at': e.value.at.millisecondsSinceEpoch,
-              'tags': [for (final t in e.value.tags) t.toJson()],
-            },
-        });
-      }
-    } on Object catch (e) {
-      debugPrint('Last.fm: could not save the chart cache: $e');
+    } finally {
+      _writing = null;
     }
-  });
+  }
 
   bool _disposed = false;
 

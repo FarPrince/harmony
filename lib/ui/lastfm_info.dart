@@ -29,24 +29,11 @@ Future<void> showLastFmDetails(
 );
 
 /// The library's artist called [name] (case and accents ignored), if there is one.
-Group? libraryArtist(String name) {
-  final n = norm(name);
-  for (final a in app.lib.artists.values) {
-    if (norm(a.name) == n) return a;
-  }
-  return null;
-}
+Group? libraryArtist(String name) => app.lib.artistNamed(name);
 
 /// The library's album called [album] by [artist], if there is one.
-Album? libraryAlbum(String artist, String album) {
-  final n = norm(album), a = norm(artist);
-  for (final x in app.lib.albums.values) {
-    if (norm(x.name) != n) continue;
-    final xa = norm(x.artist);
-    if (a.isEmpty || xa.contains(a) || a.contains(xa)) return x;
-  }
-  return null;
-}
+Album? libraryAlbum(String artist, String album) =>
+    app.lib.albumOf(artist, album);
 
 String _enc(String s) => Uri.encodeComponent(s).replaceAll('%20', '+');
 

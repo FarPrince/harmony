@@ -10,6 +10,10 @@ class FakeLastFm {
   final calls = <Map<String, String>>[];
   int? failWith; // next call returns this error code
 
+  /// How long the double takes to answer, and how many requests were on their way at once at most.
+  Duration delay = Duration.zero;
+  int inFlight = 0, peak = 0;
+
   /// Answers for a method, checked before the built-in ones (a test says what Last.fm sends for the call it is about).
   /// Return a map with an "error" key to fail the call.
   final overrides =
@@ -36,6 +40,9 @@ class FakeLastFm {
           : req.uri.query;
       final p = Uri(query: body).queryParameters;
       calls.add(p);
+      inFlight++;
+      if (inFlight > peak) peak = inFlight;
+      if (delay > Duration.zero) await Future<void>.delayed(delay);
       Map<String, dynamic> out;
       final keys =
           p.keys
@@ -173,6 +180,7 @@ class FakeLastFm {
       req.response.headers.contentType = ContentType.json;
       req.response.write(jsonEncode(out));
       await req.response.close();
+      inFlight--;
     });
   }
 

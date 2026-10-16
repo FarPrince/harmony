@@ -41,6 +41,17 @@ Map<String, dynamic> weeklyTracks(List<(String, String, int)> rows) => {
   },
 };
 
+/// A disk that takes its time, and keeps count of what is written to it.
+class SlowStore extends Store {
+  final writes = <String>[];
+  @override
+  Future<void> write(String name, Object data) async {
+    writes.add(name);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await super.write(name, data);
+  }
+}
+
 void main() {
   group('reading what Last.fm sends', () {
     test('chart rows: top and weekly shapes, a lone item, a missing rank, the grey placeholder picture', () {
@@ -1806,6 +1817,78 @@ void main() {
       stale.dispose();
     });
 
+    test('what finishes while a save is on its way is saved with the next one, and the page is told first', () async {
+      final slow = SlowStore();
+      final dir = Directory.systemTemp.createTempSync('lfm-slow-');
+      addTearDown(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        dir.deleteSync(recursive: true);
+      });
+      await slow.initAt(dir.path);
+      final lib2 = Library(slow);
+      final fm2 = LastFm(lib2, baseUrl: api.base)..setKeys('KEY', 'shhh');
+      addTearDown(fm2.dispose);
+      lib2.cfgSet('lastfm.session', 'SK123');
+      lib2.cfgSet('lastfm.user', 'bob');
+      lib2.cfgSet('charts.mode', 'all', notify: false);
+      lib2.cfgSet('charts.period', 'week', notify: false);
+      final c2 = ChartsController(fm2, lib2, retryAfter: Duration.zero);
+      var shownBeforeSaving = false;
+      c2.addListener(() {
+        if (ChartKind.values.any((k) => c2.chartOf(k) != null) &&
+            slow.writes.where((n) => n == 'lastfm_charts').isEmpty) {
+          shownBeforeSaving = true;
+        }
+      });
+      await c2.load();
+      expect(
+        shownBeforeSaving,
+        isTrue,
+        reason: 'a chart is on the page before the first save has started',
+      );
+      expect(
+        slow.writes.where((n) => n == 'lastfm_charts').length,
+        lessThanOrEqualTo(3),
+        reason: 'two charts, the graph and the cloud, but not a save for each',
+      );
+      expect(
+        slow.writes.where((n) => n == 'lastfm_artist_tags').length,
+        lessThanOrEqualTo(2),
+      );
+      // all of it is on disk
+      final again = ChartsController(fm2, lib2, retryAfter: Duration.zero);
+      final calls = api.calls.length;
+      await again.load();
+      expect(api.calls.length, calls, reason: 'nothing left to ask');
+      expect(again.chartOf(ChartKind.tracks)!.rows, isNotEmpty);
+      expect(again.chartOf(ChartKind.artists)!.rows, isNotEmpty);
+      expect(again.graph, isNotNull);
+      expect(again.tags, isNotNull);
+      again.dispose();
+      c2.dispose();
+    });
+
+    test(
+      'an artist asked for twice at the same moment is asked of Last.fm once',
+      () async {
+        api.delay = const Duration(milliseconds: 40);
+        api.overrides['artist.getTopTags'] = (_) => {
+          'toptags': {
+            'tag': [
+              {'name': 'rock', 'count': '100'},
+            ],
+          },
+        };
+        final both = await Future.wait([
+          ch.tagsOfArtist('Ann'),
+          ch.tagsOfArtist('ann'),
+        ]);
+        expect(api.of('artist.getTopTags').length, 1);
+        expect(both[0].single.name, 'rock');
+        expect(both[1].single.name, 'rock');
+      },
+    );
+
     test('forgets everything when the account goes away, and does not load without one', () async {
       await ch.load();
       expect(ch.chart, isNotNull);
@@ -1898,6 +1981,107 @@ void main() {
         );
       },
     );
+
+    test('the pages after the first are asked for together, three at a time, and come out in order', () async {
+      api.delay = const Duration(milliseconds: 60);
+      api.overrides['user.getTopTracks'] = (p) {
+        final page = int.parse(p['page']!);
+        return {
+          'toptracks': {
+            '@attr': {'total': '6000', 'totalPages': '6', 'page': '$page'},
+            'track': [
+              for (var i = 0; i < 1000; i++)
+                {
+                  'name': 't${(page - 1) * 1000 + i}',
+                  'artist': {'name': 'A'},
+                  'playcount': '${9000 - ((page - 1) * 1000 + i)}',
+                },
+            ],
+          },
+        };
+      };
+      final all = await fm.topChartAll(ChartKind.tracks, ChartPeriod.overall);
+      expect(
+        [for (final r in all.rows) r.name],
+        [for (var i = 0; i < 6000; i++) 't$i'],
+        reason: 'in the order of the pages, whichever answered first',
+      );
+      expect(all.total, 6000);
+      expect(
+        api.calls.first['page'],
+        '1',
+        reason: 'the first page says how many there are',
+      );
+      expect(api.peak, 3);
+    });
+
+    test('what a long job asks for waits for a place among five; what the user waits for does not', () async {
+      api.delay = const Duration(milliseconds: 120);
+      api.overrides['artist.getInfo'] = (_) => {
+        'artist': {'name': 'X'},
+      };
+      final job = [
+        for (var i = 0; i < 12; i++) fm.scrobblesIn(i * 100, i * 100 + 50),
+      ];
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final details = fm.artistDetails('X');
+      await Future.wait([...job, details]);
+      expect(api.peak, 6, reason: 'five of the job, and the details');
+      expect(
+        api.calls.indexWhere((c) => c['method'] == 'artist.getInfo'),
+        5,
+        reason: 'the details did not wait behind the other seven',
+      );
+    });
+
+    test('a big reply is read on another isolate all the same', () async {
+      final big = [
+        for (var i = 0; i < 1500; i++)
+          {
+            'name': 'a track with a rather long name to make it big $i',
+            'artist': {'name': 'An artist with a long name too'},
+            'playcount': '${5000 - i}',
+          },
+      ];
+      api.overrides['user.getTopTracks'] = (_) => {
+        'toptracks': {
+          '@attr': {'total': '1500', 'totalPages': '1'},
+          'track': big,
+        },
+      };
+      final list = await fm.topChart(
+        ChartKind.tracks,
+        ChartPeriod.overall,
+        limit: 1500,
+      );
+      expect(list.rows.length, 1500);
+      expect(list.rows.last.name, endsWith('1499'));
+      expect(list.total, 1500);
+    });
+
+    test('the first scrobble of a range costs one request less when the count is at hand', () async {
+      api.overrides['user.getRecentTracks'] = (p) => {
+        'recenttracks': {
+          '@attr': {'total': '7', 'totalPages': '7'},
+          'track': [
+            {
+              'name': 'First',
+              'artist': {'#text': 'A'},
+              'date': {'uts': '1700000000'},
+            },
+          ],
+        },
+      };
+      final known = await fm.firstScrobble(0, 100, total: 7);
+      expect(known!.title, 'First');
+      expect(api.of('user.getRecentTracks').map((c) => c['page']), ['7']);
+      api.calls.clear();
+      await fm.firstScrobble(0, 100);
+      expect(api.of('user.getRecentTracks').map((c) => c['page']), [
+        null,
+        '7',
+      ], reason: 'the count first, then the page of the first one');
+    });
 
     test('a range with more than Last.fm sends in one reply is asked for in halves and added up', () async {
       // ten days with 150 tracks each, one track played on two of them
@@ -2374,6 +2558,23 @@ void main() {
         reason: 'the progress never goes back',
       );
       expect(seen.last.$1, seen.last.$2, reason: 'ends complete');
+    });
+
+    test('the slow parts are read at the same time, with never more than five requests on their way', () async {
+      api.delay = const Duration(milliseconds: 25);
+      await rc.load(month);
+      final rd = rc.of(month)!;
+      expect(rc.errorsOf(month), isEmpty);
+      expect(rd.complete, isTrue);
+      expect(rd.kinds[ChartKind.artists]!.previousUnique, 2);
+      expect(rd.kinds[ChartKind.artists]!.topNew!.name, 'Cy');
+      expect(rd.tags, isNotNull);
+      expect(rd.scan, isNotNull);
+      expect(
+        api.peak,
+        5,
+        reason: 'the parts overlap, and the client holds them to five',
+      );
     });
 
     test('a long period is not read by itself, only when asked', () async {

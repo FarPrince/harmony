@@ -29,8 +29,19 @@ String fmtLong(double sec) {
 String count(String kind, int n) => tr('count.$kind', {'n': n});
 
 /// A whole number with thousands separators: 20138316 → "20,138,316".
-String fmtInt(int n) =>
-    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+String fmtInt(int n) {
+  final s = '$n', start = n < 0 ? 1 : 0, digits = s.length - start;
+  if (digits <= 3) return s;
+  final out = StringBuffer(s.substring(0, start));
+  var at = start + (digits % 3 == 0 ? 3 : digits % 3);
+  out.write(s.substring(start, at));
+  for (; at < s.length; at += 3) {
+    out
+      ..write(',')
+      ..write(s.substring(at, at + 3));
+  }
+  return out.toString();
+}
 
 /// Opens a web page in the user's browser. Tests replace it, so they never launch one.
 Future<void> Function(String url) openUrl = (url) async {

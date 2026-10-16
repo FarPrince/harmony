@@ -290,11 +290,12 @@ class StubFm extends LastFm {
   Future<int> lovedBetween(int from, int to, {bool all = false}) async => 2;
 
   @override
-  Future<FmEntry?> firstScrobble(int from, int to) async => FmEntry(
-    'FEVER 333',
-    'Hellfire',
-    playedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 - 10 * 86400,
-  );
+  Future<FmEntry?> firstScrobble(int from, int to, {int? total}) async =>
+      FmEntry(
+        'FEVER 333',
+        'Hellfire',
+        playedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 - 10 * 86400,
+      );
 
   @override
   Future<ScanResult> scanScrobbles(

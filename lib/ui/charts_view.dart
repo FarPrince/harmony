@@ -7,7 +7,6 @@ import '../core/charts.dart';
 import '../core/i18n.dart';
 import '../core/lastfm.dart' show FmEntry;
 import '../core/lastfm_data.dart';
-import '../core/library.dart' show norm;
 import '../core/models.dart';
 import 'app_state.dart';
 import 'expressive.dart';
@@ -75,11 +74,12 @@ String graphBarTitle(GraphBar b) {
 
 /// What the library has for the rows of one chart: a file to play, an album or artist page to open.
 class _Local {
-  _Local(ChartKind kind, List<ChartRow> rows) {
+  _Local(ChartKind kind, List<ChartRow> rows, this.rev) {
+    final lib = app.lib;
     switch (kind) {
       case ChartKind.tracks:
         final entries = [for (final r in rows) FmEntry(r.artist, r.name)];
-        final items = app.lib.historyItems(entries);
+        final items = lib.historyItems(entries);
         final byEntry = {for (final it in items) it.entry: it.track};
         for (var i = 0; i < rows.length; i++) {
           final t = byEntry[entries[i]];
@@ -91,29 +91,48 @@ class _Local {
           }
         }
       case ChartKind.albums:
-        final byKey = {
-          for (final a in app.lib.albums.values)
-            '${norm(a.artist)}\t${norm(a.name)}': a,
-        };
         for (final r in rows) {
-          final a = byKey['${norm(r.artist)}\t${norm(r.name)}'];
+          final a = lib.albumExactly(r.artist, r.name);
           if (a != null) album[r] = a;
         }
       case ChartKind.artists:
-        final byName = {
-          for (final g in app.lib.artists.values) norm(g.name): g,
-        };
         for (final r in rows) {
-          final g = byName[norm(r.name)];
+          final g = lib.artistNamed(r.name);
           if (g != null) artist[r] = g;
         }
     }
   }
+
+  /// The state of the library this was made for (see [Library.dataRev]).
+  final int rev;
   final playable = <Track>[];
   final slot = <String, int>{}; // path → index in [playable]
   final track = <ChartRow, Track>{};
   final album = <ChartRow, Album>{};
   final artist = <ChartRow, Group>{};
+
+  static final _made = Expando<_Local>();
+
+  /// What the library has for [data]'s rows. The page is built again for every step of a load, and the library does not change
+  /// between them: it is made once for the rows and the library's state.
+  static _Local of(ChartKind kind, ChartData? data) {
+    if (data == null) return _Local(kind, const [], app.lib.dataRev);
+    final have = _made[data];
+    if (have != null && have.rev == app.lib.dataRev) return have;
+    return _made[data] = _Local(kind, data.rows, app.lib.dataRev);
+  }
+}
+
+/// The rows of a chart. A list asks its delegate whether to build its rows again whenever the page around it is built, which a
+/// load does at every step (and the card of a chart that is growing does at every frame); these are built again only when what
+/// they are made from ([inputs]) has changed.
+class _TilesDelegate extends SliverChildBuilderDelegate {
+  _TilesDelegate(this.inputs, super.builder, {required super.childCount});
+  final Object inputs;
+
+  @override
+  bool shouldRebuild(covariant _TilesDelegate oldDelegate) =>
+      inputs != oldDelegate.inputs;
 }
 
 /// Opens what the library has for a row, else the Last.fm details.
@@ -147,13 +166,7 @@ Widget chartCover(ChartKind kind, ChartRow row, double size) {
     case ChartKind.artists:
       return NamedArtistArt(row.name, size: size);
     case ChartKind.albums:
-      final a = app.lib.albums.values
-          .where(
-            (a) =>
-                norm(a.artist) == norm(row.artist) &&
-                norm(a.name) == norm(row.name),
-          )
-          .firstOrNull;
+      final a = app.lib.albumExactly(row.artist, row.name);
       return a != null && a.tracks.isNotEmpty
           ? CoverArt(a.tracks.first, size: size, radius: Shapes.md)
           : FmCover(row.image, size: size, radius: Shapes.md);
@@ -309,9 +322,7 @@ class ChartsView extends StatelessWidget {
         ch.graphLoading ||
         ch.tagsLoading ||
         ch.report.loading;
-    final locals = {
-      for (final k in kinds) k: _Local(k, ch.chartOf(k)?.rows ?? const []),
-    };
+    final locals = {for (final k in kinds) k: _Local.of(k, ch.chartOf(k))};
     final span = ch.span;
 
     final overview = mode == ChartsMode.report
@@ -320,17 +331,21 @@ class ChartsView extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
             child: LayoutBuilder(
               builder: (context, box) {
-                final graph = _GraphCard(
-                  span: span,
-                  graph: ch.graph,
-                  loading: ch.graphLoading,
-                  error: ch.graphError,
+                final graph = RepaintBoundary(
+                  child: _GraphCard(
+                    span: span,
+                    graph: ch.graph,
+                    loading: ch.graphLoading,
+                    error: ch.graphError,
+                  ),
                 );
-                final tags = _TagCloud(
-                  tags: ch.tags,
-                  loading: ch.tagsLoading,
-                  done: ch.tagsDone,
-                  of: ch.tagsTotal,
+                final tags = RepaintBoundary(
+                  child: _TagCloud(
+                    tags: ch.tags,
+                    loading: ch.tagsLoading,
+                    done: ch.tagsDone,
+                    of: ch.tagsTotal,
+                  ),
                 );
                 return box.maxWidth >= _wideCharts
                     ? SizedBox(
@@ -464,7 +479,8 @@ class ChartsView extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(6, 0, 6, 8 + spare),
                 sliver: SliverFixedExtentList(
                   itemExtent: _panelRowHeight,
-                  delegate: SliverChildBuilderDelegate(
+                  delegate: _TilesDelegate(
+                    (kind, data, local),
                     (c, i) => _ChartTile(
                       key: ValueKey('chart-row-$i'),
                       keyPrefix: 'chart',
@@ -700,20 +716,27 @@ class _PanelsState extends State<_Panels> with SingleTickerProviderStateMixin {
       final (head, tail) = _chartSummary(ch, k, data);
       return SizedBox(
         height: h,
-        child: _ChartPanel(
-          kind: k,
-          data: data,
-          head: head,
-          tail: tail,
-          grown: grown,
-          loading: ch.chartLoadingOf(k),
-          error: ch.chartErrorOf(k),
-          local: widget.locals[k]!,
-          scroll: _scroll[k]!,
-          onOpen: () => _open(k),
+        // on a layer of its own: a card that only fades, or a page that scrolls, does not paint it again
+        child: RepaintBoundary(
+          child: _ChartPanel(
+            kind: k,
+            data: data,
+            head: head,
+            tail: tail,
+            grown: grown,
+            loading: ch.chartLoadingOf(k),
+            error: ch.chartErrorOf(k),
+            local: widget.locals[k]!,
+            scroll: _scroll[k]!,
+            onOpen: () => _open(k),
+          ),
         ),
       );
     }
+
+    // The cards at rest: the same widgets all through the animation, so the ones that only fade are not built again with
+    // every frame of it (only the card that grows is).
+    final resting = {for (final k in _panelOrder) k: panel(k, 0)};
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -736,7 +759,7 @@ class _PanelsState extends State<_Panels> with SingleTickerProviderStateMixin {
               final laid = focused ? size : (wide ? normal : h);
               final inner = Opacity(
                 opacity: focused ? 1 : 1 - t,
-                child: panel(k, focused ? t : 0),
+                child: focused ? panel(k, t) : resting[k],
               );
               return KeyedSubtree(
                 key: ValueKey('panel-slot-${k.name}'),
@@ -820,25 +843,28 @@ class _ChartPanel extends StatelessWidget {
             loading: loading,
             error: error,
           )
-        : ListView.builder(
+        : ListView.custom(
             key: ValueKey('panel-list-${kind.name}'),
             controller: scroll,
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
             itemExtent: _panelRowHeight,
-            itemCount: rows.length,
-            itemBuilder: (c, i) => _ChartTile(
-              key: ValueKey('panel-row-${kind.name}-$i'),
-              keyPrefix: 'panel-${kind.name}',
-              compact: true,
-              kind: kind,
-              row: rows[i],
-              top: top,
-              showChange: data!.compared,
-              track: local.track[rows[i]],
-              album: local.album[rows[i]],
-              artist: local.artist[rows[i]],
-              onTap: () => _openRow(context, kind, rows[i], local),
-              onInfo: () => _details(context, kind, rows[i]),
+            childrenDelegate: _TilesDelegate(
+              (kind, data, local),
+              (c, i) => _ChartTile(
+                key: ValueKey('panel-row-${kind.name}-$i'),
+                keyPrefix: 'panel-${kind.name}',
+                compact: true,
+                kind: kind,
+                row: rows[i],
+                top: top,
+                showChange: data!.compared,
+                track: local.track[rows[i]],
+                album: local.album[rows[i]],
+                artist: local.artist[rows[i]],
+                onTap: () => _openRow(context, kind, rows[i], local),
+                onInfo: () => _details(context, kind, rows[i]),
+              ),
+              childCount: rows.length,
             ),
           );
     return Material(
@@ -1267,7 +1293,6 @@ class _TagCloud extends StatelessWidget {
     final hi = shown.fold<int>(0, (m, t) => t.count > m ? t.count : m);
     final lo = shown.fold<int>(hi, (m, t) => t.count < m ? t.count : m);
     final colors = [cs.primary, cs.secondary, cs.tertiary];
-    final genres = {for (final g in app.lib.genres.keys) norm(g): g};
     return Material(
       key: const ValueKey('charts-tags'),
       color: cs.surfaceContainer,
@@ -1318,7 +1343,7 @@ class _TagCloud extends StatelessWidget {
                               key: ValueKey('charts-tag-${shown[i].name}'),
                               borderRadius: BorderRadius.circular(Shapes.sm),
                               onTap: () {
-                                final g = genres[norm(shown[i].name)];
+                                final g = app.lib.genreNamed(shown[i].name);
                                 g != null
                                     ? app.go(Kind.genre, g)
                                     : openUrl(

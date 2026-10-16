@@ -205,7 +205,8 @@ class ReportController extends ChangeNotifier {
 
   final Map<String, ReportData> _reports = {};
   final Map<String, List<String>> _errors = {};
-  final Map<ChartKind, ({DateTime at, Map<String, int> plays})> _overall = {};
+  final Map<ChartKind, ({DateTime at, Future<Map<String, int>> plays})>
+  _overall = {};
   String _user = '';
   Future<void>? _cacheRead;
   final Map<String, Future<void>> _inflight = {};
@@ -347,19 +348,31 @@ class ReportController extends ChangeNotifier {
       : (await fm.topChartAll(kind, span.period)).rows;
 
   /// How often everything was played in all (the keys are [chartKey]s), asked for once in a while: it is what tells the
-  /// entries of a period that were played before from the new ones.
-  Future<Map<String, int>> _playsOfAllTime(ChartKind kind) async {
+  /// entries of a period that were played before from the new ones. Whoever asks while it is being read gets that reading; a
+  /// reading that failed is not remembered.
+  Future<Map<String, int>> _playsOfAllTime(ChartKind kind) {
     final hit = _overall[kind];
     if (hit != null &&
         DateTime.now().difference(hit.at) < const Duration(hours: 12)) {
       return hit.plays;
     }
+    final plays = _readPlaysOfAllTime(kind);
+    _overall[kind] = (at: DateTime.now(), plays: plays);
+    plays.then<void>(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_overall[kind]?.plays, plays)) _overall.remove(kind);
+      },
+    );
+    return plays;
+  }
+
+  Future<Map<String, int>> _readPlaysOfAllTime(ChartKind kind) async {
     final all = await fm.topChartAll(kind, ChartPeriod.overall);
     final plays = <String, int>{};
     for (final r in all.rows) {
       plays.putIfAbsent(chartKey(kind, r), () => r.playcount);
     }
-    _overall[kind] = (at: DateTime.now(), plays: plays);
     return plays;
   }
 
@@ -388,9 +401,12 @@ class ReportController extends ChangeNotifier {
     var failed = false;
     notifyListeners();
 
+    // the parts that are being read, oldest first: the one named on the page
+    final running = <String>[];
     Future<void> step(String what, Future<void> Function() f) async {
       if (user != _user) return;
-      stage = what;
+      running.add(what);
+      stage = running.first;
       notifyListeners();
       try {
         // Last.fm now and then fails for a moment: a part is asked for again before it is given up on
@@ -402,12 +418,17 @@ class ReportController extends ChangeNotifier {
           '$what: ${e is LastFmException ? e.message : e}',
         );
         debugPrint('Last.fm: report, $what: $e');
+      } finally {
+        running.remove(what);
+        stage = running.firstOrNull;
       }
       if (user == _user) notifyListeners();
     }
 
+    // What the top of the page shows comes first, one part after the other, so it fills in from the top ...
+    int? counted;
     await step('scrobbles', () async {
-      rd.scrobbles = await fm.scrobblesIn(start, end);
+      counted = rd.scrobbles = await fm.scrobblesIn(start, end);
       rd.previousScrobbles = prev == null
           ? null
           : await fm.scrobblesIn(prev.$1, prev.$2);
@@ -431,64 +452,65 @@ class ReportController extends ChangeNotifier {
       rd.word = w?.$1;
       rd.wordCount = w?.$2 ?? 0;
     }
-    await step('track length', () async {
-      rd.avgSeconds = await fm.averageTrackSeconds();
-    });
-    await step('loved tracks', () async {
-      rd.loved = await fm.lovedBetween(start, end, all: overall);
-      rd.previousLoved = prev == null
-          ? null
-          : await fm.lovedBetween(prev.$1, prev.$2);
-    });
-    await step('first scrobble', () async {
-      rd.first = await fm.firstScrobble(start, end);
-    });
-    if (prev != null) {
-      // how many were played in the period before: the longest of the parts, so after the ones that show the most
-      for (final kind in ChartKind.values) {
-        await step('${kind.name} in the period before', () async {
-          rd.kinds[kind]!.previousUnique = (await fm.fullChart(
-            kind,
-            prev.$1,
-            prev.$2,
-          )).length;
-        });
-      }
+
+    // ... and the rest, which takes long and does not wait for anything else, is read all at once (the client keeps the
+    // number of requests on their way down), the reading of every scrobble with it
+    Future<void> reading = Future.value();
+    if (rd.scan == null && !_declined.contains(span.key)) {
+      final pages = scanPagesFor(span);
+      if (pages != null && pages <= autoScanPages) reading = scan(span);
     }
-    if (!overall) {
-      for (final kind in ChartKind.values) {
-        final cur = lists[kind];
-        if (cur == null) continue;
-        await step('new ${kind.name}', () async {
-          final all = await _playsOfAllTime(kind);
-          final since = <String, int>{};
-          if (endsEarlier) {
-            for (final r in await fm.fullChart(kind, end, nowS)) {
-              since[chartKey(kind, r)] = r.playcount;
+    await Future.wait([
+      step('track length', () async {
+        rd.avgSeconds = await fm.averageTrackSeconds();
+      }),
+      step('loved tracks', () async {
+        rd.loved = await fm.lovedBetween(start, end, all: overall);
+        rd.previousLoved = prev == null
+            ? null
+            : await fm.lovedBetween(prev.$1, prev.$2);
+      }),
+      step('first scrobble', () async {
+        rd.first = await fm.firstScrobble(start, end, total: counted);
+      }),
+      for (final kind in ChartKind.values) ...[
+        // how many were played in the period before: the longest of the parts
+        if (prev != null)
+          step('${kind.name} in the period before', () async {
+            rd.kinds[kind]!.previousUnique = (await fm.fullChart(
+              kind,
+              prev.$1,
+              prev.$2,
+            )).length;
+          }),
+        if (!overall && lists[kind] != null)
+          step('new ${kind.name}', () async {
+            final cur = lists[kind]!;
+            final all = await _playsOfAllTime(kind);
+            final since = <String, int>{};
+            if (endsEarlier) {
+              for (final r in await fm.fullChart(kind, end, nowS)) {
+                since[chartKey(kind, r)] = r.playcount;
+              }
             }
-          }
-          final fresh = freshRows(kind, cur, all, after: since);
-          final f = rd.kinds[kind]!;
-          f.fresh = fresh.length;
-          f.topNew = fresh.isEmpty ? null : fresh.first;
-        });
-      }
-    }
-    await step('tags', () async {
-      rd.tags = await _tagStreams(rd.graph, user);
-      await saveArtistTags?.call();
-    });
+            final fresh = freshRows(kind, cur, all, after: since);
+            final f = rd.kinds[kind]!;
+            f.fresh = fresh.length;
+            f.topNew = fresh.isEmpty ? null : fresh.first;
+          }),
+      ],
+      step('tags', () async {
+        rd.tags = await _tagStreams(rd.graph, user);
+        await saveArtistTags?.call();
+      }),
+    ]);
     if (user != _user) return;
     rd.at = DateTime.now();
     rd.complete = !failed;
     stage = null;
     notifyListeners();
     await _writeCache();
-    final key = span.key;
-    if (rd.scan == null && !_declined.contains(key)) {
-      final pages = scanPagesFor(span);
-      if (pages != null && pages <= autoScanPages) await scan(span);
-    }
+    await reading;
   }
 
   /// The tags of the music in every slice of the graph: for each, the tags of its twenty most played artists, weighed by
@@ -550,7 +572,7 @@ class ReportController extends ChangeNotifier {
         onProgress: (done, pages) {
           scanDone = done;
           scanPages = pages + estimateBefore;
-          notifyListeners();
+          _notifyProgress(done >= pages);
         },
         cancelled: () => _cancel || user != _user,
       );
@@ -565,7 +587,7 @@ class ReportController extends ChangeNotifier {
           onProgress: (done, pages) {
             scanDone = base + done;
             scanPages = base + pages;
-            notifyListeners();
+            _notifyProgress(done >= pages);
           },
           cancelled: () => _cancel || user != _user,
         );
@@ -586,6 +608,20 @@ class ReportController extends ChangeNotifier {
   }
 
   void cancelScan() => _cancel = true;
+
+  DateTime _progressAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Tells the page about a page of scrobbles read, but not more than a few times a second (the page is built again every
+  /// time, and pages come in as fast as Last.fm answers); the end of a reading is always told.
+  void _notifyProgress(bool last) {
+    final now = DateTime.now();
+    if (!last &&
+        now.difference(_progressAt) < const Duration(milliseconds: 200)) {
+      return;
+    }
+    _progressAt = now;
+    notifyListeners();
+  }
 
   // ── disk cache ──
   Future<void> _readCache() async {

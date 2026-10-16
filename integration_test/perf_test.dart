@@ -11,7 +11,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harmony/core/artist_images.dart';
+import 'package:harmony/core/i18n.dart';
 import 'package:harmony/core/lastfm.dart';
+import 'package:harmony/core/lastfm_data.dart' show ChartPeriod;
 import 'package:harmony/core/library.dart';
 import 'package:harmony/core/player.dart';
 import 'package:harmony/core/storage.dart';
@@ -23,6 +25,7 @@ import 'package:vm_service/vm_service.dart' as vm;
 import 'package:vm_service/vm_service_io.dart';
 
 import '../test/helpers.dart' show FakeBackend;
+import 'fake_lastfm_server.dart';
 
 const _budget = 1000 / 60; // ms per frame at 60 Hz
 
@@ -179,9 +182,24 @@ void main() {
           return b;
         },
       );
+      // A stand-in for Last.fm for the Charts scenarios (see the end of the run); the client is not connected to it until then.
+      final withCharts = Platform.environment['PERF_CHARTS'] != '0';
+      final fake = withCharts
+          ? await startFakeLastFm(
+              artists: [
+                for (final g
+                    in lib.artists.values.toList()..sort(
+                      (a, b) => b.tracks.length.compareTo(a.tracks.length),
+                    ))
+                  g.name,
+              ],
+              albums: [for (final a in lib.albums.values) (a.artist, a.name)],
+              tracks: [for (final t in lib.tracks) (t.artist, t.title)],
+            )
+          : null;
       app = AppState(store, lib, player)
         ..artistImages = ArtistImages(lib)
-        ..lastfm = LastFm(lib);
+        ..lastfm = fake == null ? LastFm(lib) : LastFm(lib, baseUrl: fake.$1);
       String? last;
       player.addListener(() {
         if (player.current?.path != last) {
@@ -481,6 +499,78 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('audio-panel-button')));
       await shot('20-audio-panel-light');
       clock?.cancel();
+
+      // ── Charts and the report, with a big account's worth of replies from the stand-in ──
+      if (fake != null) {
+        await tester.tapAt(const Offset(20, 200)); // closes the audio panel
+        await wait(600);
+        app.lastfm.setKeys('KEY', 'shhh');
+        lib.cfgSet('lastfm.session', 'SK123', notify: false);
+        lib.cfgSet('lastfm.user', 'bob');
+        lib.cfgSet('charts.mode', 'all', notify: false);
+        lib.cfgSet('charts.period', 'month');
+        // the report is as long as it is: wait for it to finish, at most this long
+        Future<void> reportDone(int maxMs) async {
+          for (var t = 0; t < maxMs; t += 250) {
+            await wait(250);
+            final r = app.charts.report;
+            if (!r.loading && !r.scanning && t > 1000) return;
+          }
+        }
+
+        await scenario('charts open', () async {
+          await goto('nav-charts');
+          await wait(ms(6000));
+        });
+        await shot('21-charts');
+        await scenario(
+          'charts list scroll',
+          () =>
+              fling(find.byKey(const ValueKey('panel-list-tracks')), times: 2),
+        );
+        await scenario('charts open artists', () async {
+          await tester.tap(find.byKey(const ValueKey('panel-open-artists')));
+          await wait(ms(1500));
+        });
+        await shot('22-charts-artists');
+        await scenario(
+          'charts artists scroll',
+          () => fling(find.byType(CustomScrollView).first, times: 2),
+        );
+        await scenario('charts back', () async {
+          await tester.tap(find.byKey(const ValueKey('charts-back')));
+          await wait(ms(1500));
+        });
+        await scenario('charts year', () async {
+          app.charts.select(period: ChartPeriod.year);
+          await wait(ms(5000));
+        });
+        await scenario('details dialog', () async {
+          await tester.tap(find.byKey(const ValueKey('panel-artists-info-1')));
+          await wait(ms(1500));
+          await shot('23-details');
+          await tester.tap(find.byKey(const ValueKey('fminfo-explore')));
+          await wait(ms(1500));
+          await tester.tap(find.text(tr('fminfo.similar')));
+          await wait(ms(1500));
+          await shot('24-similar');
+          await tester.tap(find.byKey(const ValueKey('fminfo-lists-close')));
+          await wait(600);
+          await tester.tap(find.byKey(const ValueKey('fminfo-close')));
+          await wait(600);
+        });
+        await scenario('report open', () async {
+          await tester.tap(find.byKey(const ValueKey('charts-report')));
+          await reportDone(short ? 3000 : 90000);
+        });
+        await shot('25-report');
+        await scenario(
+          'report scroll',
+          () => fling(find.byType(CustomScrollView).first, times: 3),
+        );
+        await scenario('report idle', () => wait(3000));
+        fake.$2();
+      }
 
       log(
         errors.isEmpty

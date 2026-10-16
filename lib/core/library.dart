@@ -15,15 +15,30 @@ import 'storage.dart';
 const _coverNames = ['cover', 'folder', 'front', 'album', 'albumart'];
 const _coverExts = ['jpg', 'jpeg', 'png', 'webp'];
 
-String norm(String s) => s
-    .toLowerCase()
-    .replaceAll(RegExp('[àáâãäå]'), 'a')
-    .replaceAll(RegExp('[èéêë]'), 'e')
-    .replaceAll(RegExp('[ìíîï]'), 'i')
-    .replaceAll(RegExp('[òóôõö]'), 'o')
-    .replaceAll(RegExp('[ùúûü]'), 'u')
+/// Lower case, with the accents of the Latin-1 letters taken off, for comparing names. Most names have no such letter (they
+/// are all at U+00E0 or above once lower case), and for those the case change is all there is to do.
+String norm(String s) {
+  final l = s.toLowerCase();
+  for (var i = 0; i < l.length; i++) {
+    if (l.codeUnitAt(i) >= 0xE0) return _unaccent(l);
+  }
+  return l;
+}
+
+String _unaccent(String l) => l
+    .replaceAll(_accentsA, 'a')
+    .replaceAll(_accentsE, 'e')
+    .replaceAll(_accentsI, 'i')
+    .replaceAll(_accentsO, 'o')
+    .replaceAll(_accentsU, 'u')
     .replaceAll('ñ', 'n')
     .replaceAll('ç', 'c');
+
+final _accentsA = RegExp('[àáâãäå]'),
+    _accentsE = RegExp('[èéêë]'),
+    _accentsI = RegExp('[ìíîï]'),
+    _accentsO = RegExp('[òóôõö]'),
+    _accentsU = RegExp('[ùúûü]');
 
 /// Owns the persisted library and settings. UI listens to it.
 /// One row of a Last.fm history list: what Last.fm says, and the library file it matches (if any).
@@ -527,15 +542,24 @@ class Library extends ChangeNotifier {
   /// listed once. A match is the title (or the title without "(From …)" / "[…]" / "- Remastered" notes) plus any of the
   /// track's artists, so tags like "A; B" and small naming differences still find the file.
   List<HistoryItem> historyItems(List<FmEntry> entries) {
-    final exact = <String, List<Track>>{}, loose = <String, List<Track>>{};
-    for (final t in tracks) {
-      (exact[norm(t.title)] ??= []).add(t);
-      final b = _baseTitle(t.title);
-      if (b.isNotEmpty) (loose[b] ??= []).add(t);
-    }
-    Track? find(Map<String, List<Track>> m, String key, String artist) {
-      for (final t in m[key] ?? const <Track>[]) {
-        final ta = norm(t.artist);
+    // the tracks by title (as is, and without the notes), built once for each state of the library
+    final (exact, loose) = memo('historyIndex', () {
+      final exact = <String, List<(Track, String)>>{};
+      final loose = <String, List<(Track, String)>>{};
+      for (final t in tracks) {
+        final who = norm(t.artist);
+        (exact[norm(t.title)] ??= []).add((t, who));
+        final b = _baseTitle(t.title);
+        if (b.isNotEmpty) (loose[b] ??= []).add((t, who));
+      }
+      return (exact, loose);
+    });
+    Track? find(
+      Map<String, List<(Track, String)>> m,
+      String key,
+      String artist,
+    ) {
+      for (final (t, ta) in m[key] ?? const <(Track, String)>[]) {
         if (artist.isEmpty || ta.contains(artist) || artist.contains(ta)) {
           return t;
         }
@@ -564,6 +588,52 @@ class Library extends ChangeNotifier {
           .replaceAll(RegExp(r'\s+-\s+.*$'), '')
           .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
           .trim();
+
+  /// The artist called [name] (case and accents ignored), if the library has one.
+  Group? artistNamed(String name) =>
+      memo<Map<String, Group>>('artistByName', () {
+        final m = <String, Group>{};
+        for (final g in artists.values) {
+          m.putIfAbsent(norm(g.name), () => g);
+        }
+        return m;
+      })[norm(name)];
+
+  /// The albums of the library by their name (case and accents ignored).
+  Map<String, List<Album>> get _albumsByName =>
+      memo<Map<String, List<Album>>>('albumsByName', () {
+        final m = <String, List<Album>>{};
+        for (final a in albums.values) {
+          (m[norm(a.name)] ??= []).add(a);
+        }
+        return m;
+      });
+
+  /// The album called [album] by [artist] (case and accents ignored; the artist may be one of several, or empty), if the
+  /// library has one.
+  Album? albumOf(String artist, String album) {
+    final a = norm(artist);
+    for (final x in _albumsByName[norm(album)] ?? const <Album>[]) {
+      final xa = norm(x.artist);
+      if (a.isEmpty || xa.contains(a) || a.contains(xa)) return x;
+    }
+    return null;
+  }
+
+  /// The album called exactly [album] (apart from case and accents) by exactly [artist], if the library has one.
+  Album? albumExactly(String artist, String album) {
+    final a = norm(artist);
+    for (final x in _albumsByName[norm(album)] ?? const <Album>[]) {
+      if (norm(x.artist) == a) return x;
+    }
+    return null;
+  }
+
+  /// The genre called [name] (case and accents ignored), as the library spells it.
+  String? genreNamed(String name) => memo<Map<String, String>>(
+    'genreByName',
+    () => {for (final g in genres.keys) norm(g): g},
+  )[norm(name)];
 
   double get totalDuration => tracks.fold(0, (s, t) => s + t.duration);
 }

@@ -38,11 +38,14 @@ String fmText(Object? v) => v is Map
 
 /// The objects of a list that Last.fm may send as a list, as a single object, or as an empty string.
 List<Map<String, dynamic>> fmMaps(Object? v) {
-  if (v is Map) return [Map<String, dynamic>.from(v)];
+  // what JSON decoding made is read as it is; only a map of another type (one that was kept on disk, say) is copied
+  Map<String, dynamic> typed(Map m) =>
+      m is Map<String, dynamic> ? m : Map<String, dynamic>.from(m);
+  if (v is Map) return [typed(v)];
   if (v is List) {
     return [
       for (final e in v)
-        if (e is Map) Map<String, dynamic>.from(e),
+        if (e is Map) typed(e),
     ];
   }
   return const [];
@@ -350,6 +353,8 @@ List<ChartRow> freshRows(
       r,
 ];
 
+final _titleWord = RegExp(r'[\p{L}]{4,}', unicode: true);
+
 /// The word most track titles have in them ("night" in 19 of them), with how many titles that is; null when no word is in
 /// at least three. Short and everyday words and the marks of versions ("remix", "feat") do not count.
 (String word, int count)? commonTitleWord(List<ChartRow> tracks) {
@@ -428,10 +433,10 @@ List<ChartRow> freshRows(
   final seen = <String, int>{};
   final spelled = <String, String>{};
   for (final t in tracks) {
-    final words = RegExp(
-      r"[\p{L}]{4,}",
-      unicode: true,
-    ).allMatches(t.name.toLowerCase()).map((m) => m[0]!).toSet();
+    final words = _titleWord
+        .allMatches(t.name.toLowerCase())
+        .map((m) => m[0]!)
+        .toSet();
     for (final w in words) {
       if (skip.contains(w)) continue;
       seen.update(w, (n) => n + 1, ifAbsent: () => 1);
