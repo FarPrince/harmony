@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.1}
+%{!?harmony_version:%global harmony_version 1.1.2}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,9 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sun Oct 18 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.2-1
+- Settings (sort order, sidebar, theme, Now playing options, queue and the rest) are saved before the app closes; one changed just before closing the window was lost
+
 * Sun Oct 18 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.1-1
 - The window opens at the size it was closed at, and maximized if it was maximized
 

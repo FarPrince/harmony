@@ -1,3 +1,5 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide Track;
@@ -59,6 +61,13 @@ Future<void> main() async {
   ); // avoid a flash of the wrong accent
 
   app.attachPlaybackListeners();
+  // Closing the window asks first: finish the waiting saves (settings, sort order, queue, library), then quit.
+  AppLifecycleListener(
+    onExitRequested: () async {
+      await lib.flush();
+      return AppExitResponse.exit;
+    },
+  );
   runApp(const HarmonyApp());
   // "Refresh on app launch" (Settings → Library): pick up new and deleted files
   if (lib.folders.isNotEmpty && lib.cfgGet<bool>('refreshOnStart', true))

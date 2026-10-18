@@ -39,9 +39,21 @@ class Store {
     }
   }
 
-  Future<void> write(String name, Object data) async {
-    final tmp = File('${dir.path}/$name.json.tmp');
-    await tmp.writeAsString(jsonEncode(data));
-    await tmp.rename('${dir.path}/$name.json');
+  final _writing = <String, Future<void>>{};
+
+  /// Writes of one file happen one after the other, in the order they were asked for: two at once shared the .tmp file,
+  /// so the later one could fail and the older data stay.
+  Future<void> write(String name, Object data) {
+    final text = jsonEncode(data);
+    final prev = _writing[name] ?? Future<void>.value();
+    final next = prev.catchError((_) {}).then((_) async {
+      final tmp = File('${dir.path}/$name.json.tmp');
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename('${dir.path}/$name.json');
+    });
+    _writing[name] = next;
+    return next.whenComplete(() {
+      if (identical(_writing[name], next)) _writing.remove(name);
+    });
   }
 }

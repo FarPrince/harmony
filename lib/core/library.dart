@@ -143,16 +143,15 @@ class Library extends ChangeNotifier {
     }
   }
 
+  Future<void> _writeLibrary() => _safeWrite('library', {
+    'tracks': [for (final t in tracks) t.toJson()],
+    'folders': folders,
+  });
+
   void saveSoon() {
     dataRev++;
     _saveTimer?.cancel();
-    _saveTimer = Timer(
-      const Duration(milliseconds: 500),
-      () => _safeWrite('library', {
-        'tracks': [for (final t in tracks) t.toJson()],
-        'folders': folders,
-      }),
-    );
+    _saveTimer = Timer(const Duration(milliseconds: 500), _writeLibrary);
   }
 
   T cfgGet<T>(String k, T def) => cfg[k] is T ? cfg[k] as T : def;
@@ -164,6 +163,19 @@ class Library extends ChangeNotifier {
       () => _safeWrite('config', cfg),
     );
     if (notify) notifyListeners();
+  }
+
+  /// Writes the saves that are still waiting for their timer. Called before the app quits: a setting changed just
+  /// before closing the window was lost otherwise.
+  Future<void> flush() async {
+    final cfgDue = _cfgTimer?.isActive ?? false;
+    final libDue = _saveTimer?.isActive ?? false;
+    _cfgTimer?.cancel();
+    _saveTimer?.cancel();
+    await Future.wait([
+      if (cfgDue) _safeWrite('config', cfg),
+      if (libDue) _writeLibrary(),
+    ]);
   }
 
   // ── scanning ──
