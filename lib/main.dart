@@ -35,13 +35,25 @@ Future<void> main() async {
 
   // keep dynamic colour in sync with the playing track, and persist queue/playback prefs
   String? lastPath;
+  var queueSaved = DateTime.now();
+  void saveQueue() {
+    queueSaved = DateTime.now();
+    lib.cfgSet('queue', player.snapshot(), notify: false);
+  }
+
   player.addListener(() {
     final cur = player.current?.path;
     if (cur != lastPath) {
       lastPath = cur;
       app.updateDynamicScheme();
     }
-    lib.cfgSet('queue', player.snapshot(), notify: false);
+    saveQueue();
+  });
+  // The position changes without notifying the player: save it every 10 s while it moves, and when the app closes.
+  player.position.addListener(() {
+    if (DateTime.now().difference(queueSaved) >= const Duration(seconds: 10)) {
+      saveQueue();
+    }
   });
   app.updateDynamicScheme();
 
@@ -64,6 +76,7 @@ Future<void> main() async {
   // Closing the window asks first: finish the waiting saves (settings, sort order, queue, library), then quit.
   AppLifecycleListener(
     onExitRequested: () async {
+      saveQueue();
       await lib.flush();
       return AppExitResponse.exit;
     },

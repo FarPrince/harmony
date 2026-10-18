@@ -335,7 +335,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   // ── internals ──
-  Future<void> _load({required bool autoplay}) async {
+  Future<void> _load({
+    required bool autoplay,
+    Duration start = Duration.zero,
+  }) async {
     final t = q.current;
     if (t == null) return;
     _cancelFade();
@@ -343,12 +346,12 @@ class PlayerController extends ChangeNotifier {
     error = null;
     _countedFor = null;
     _markStart(t);
-    position.value = Duration.zero;
+    position.value = start;
     duration.value = Duration(milliseconds: (t.duration * 1000).round());
     final p = _active;
     await p.setVolume(_perceptual());
     await _configure(p);
-    await p.open(t.path, play: autoplay);
+    await p.open(t.path, play: autoplay, start: start);
     notifyListeners();
   }
 
@@ -460,6 +463,7 @@ class PlayerController extends ChangeNotifier {
   Map<String, dynamic> snapshot() => {
     'paths': [for (final t in q.items) t.path],
     'pos': q.pos,
+    'position': position.value.inMilliseconds,
     'shuffle': q.shuffle,
     'repeat': q.repeat.index,
     'volume': volume,
@@ -501,7 +505,13 @@ class PlayerController extends ChangeNotifier {
       q.items = tracks;
       q.pos = ((s['pos'] as num?)?.toInt() ?? 0).clamp(0, tracks.length - 1);
       q.shuffle = s['shuffle'] == true; // order is already the saved play order
-      await _load(autoplay: false);
+      // Start where the track was left, unless that was its last seconds (it would end right away).
+      var at = Duration(milliseconds: (s['position'] as num?)?.toInt() ?? 0);
+      final length = q.current!.duration;
+      if (at.isNegative || (length > 0 && at.inSeconds >= length - 2)) {
+        at = Duration.zero;
+      }
+      await _load(autoplay: false, start: at);
     }
     notifyListeners();
   }

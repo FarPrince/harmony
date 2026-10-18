@@ -17,7 +17,13 @@ abstract class AudioBackend {
   Stream<bool> get completed;
   Stream<String> get error;
   Stream<AudioInfo> get audioInfo;
-  Future<void> open(String path, {bool play = true});
+
+  /// [start]: where in the track to begin (the position saved when the app was closed).
+  Future<void> open(
+    String path, {
+    bool play = true,
+    Duration start = Duration.zero,
+  });
   Future<void> play();
   Future<void> pause();
   Future<void> playOrPause();
@@ -67,8 +73,14 @@ class MpvBackend implements AudioBackend {
     ),
   );
   @override
-  Future<void> open(String path, {bool play = true}) =>
-      _p.open(mk.Media(path), play: play);
+  Future<void> open(
+    String path, {
+    bool play = true,
+    Duration start = Duration.zero,
+  }) => _p.open(
+    mk.Media(path, start: start > Duration.zero ? start : null),
+    play: play,
+  );
   @override
   Future<void> play() => _p.play();
   @override

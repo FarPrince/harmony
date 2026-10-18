@@ -66,10 +66,14 @@ class FakeBackend implements AudioBackend {
   void finish() => _completed.add(true);
 
   @override
-  Future<void> open(String p, {bool play = true}) async {
+  Future<void> open(
+    String p, {
+    bool play = true,
+    Duration start = Duration.zero,
+  }) async {
     path = p;
     opens++;
-    at = Duration.zero;
+    at = start;
     isPlaying = play;
     _playing.add(play);
   }
