@@ -87,7 +87,7 @@ class Library extends ChangeNotifier {
     if (lib is Map) {
       tracks = [
         for (final j in (lib['tracks'] as List? ?? []))
-          Track.fromJson(Map<String, dynamic>.from(j)),
+          Track.fromJson(j as Map<String, dynamic>), // as decoded: no copy
       ];
       folders = List<String>.from(lib['folders'] ?? const []);
     }

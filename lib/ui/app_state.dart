@@ -13,6 +13,7 @@ import '../core/library.dart';
 import '../core/models.dart';
 import '../core/player.dart';
 import '../core/storage.dart';
+import 'warmup.dart';
 import 'widgets.dart' show playerBarExtent;
 
 enum Kind {
@@ -323,6 +324,7 @@ class AppState extends ChangeNotifier {
 
   void openNowPlaying([String? tab]) {
     if (player.current == null) return;
+    warmUpFonts(); // any weight not resolved yet, before the opening animation rather than in it
     if (tab != null) npTab = tab;
     nowPlayingOpen = true;
     notifyListeners();

@@ -167,7 +167,10 @@ void main() {
       }
 
       // ── app, like main() but with a fake audio backend ──
-      if (Platform.environment['PERF_NOWARM'] != '1') warmUpFonts();
+      if (Platform.environment['PERF_NOWARM'] != '1') {
+        warmUpFirstScreenFonts();
+        warmUpFonts();
+      }
       final store = Store();
       await store.init();
       final lib = Library(store);

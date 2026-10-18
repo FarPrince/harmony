@@ -33,7 +33,10 @@ class Store {
     final f = File('${dir.path}/$name.json');
     if (!f.existsSync()) return null;
     try {
-      return jsonDecode(await f.readAsString());
+      // straight from the bytes: quicker than decoding the text first (a large library is read at every start)
+      return const Utf8Decoder()
+          .fuse(const JsonDecoder())
+          .convert(await f.readAsBytes());
     } catch (_) {
       return null; // corrupt file → start fresh rather than crash
     }

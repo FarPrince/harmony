@@ -516,6 +516,11 @@ class PlayerController extends ChangeNotifier {
         if (next != null) q.pos = next;
         at = Duration.zero;
       }
+      // shown before mpv has the file (the first frame does not wait for it)
+      position.value = at;
+      duration.value = Duration(
+        milliseconds: (q.current!.duration * 1000).round(),
+      );
       await _load(autoplay: false, start: at);
     }
     notifyListeners();

@@ -115,13 +115,25 @@ final _artistSeparator = RegExp(
   caseSensitive: false,
 );
 
+/// Every separator has a comma, a semicolon, a slash or an "f" after a space in it.
+final _maybeSeparator = RegExp(r'[,;/]|\sf', caseSensitive: false);
+final _protectedLower = [
+  for (final name in protectedArtistNames) name.toLowerCase(),
+];
+final _placeholder = RegExp('\u0001(\\d+)\u0001');
+
 /// Splits an artist tag into individual artists on commas, semicolons, "feat." / "ft." / "featuring" and " / ".
 /// Known single artists that contain separators (see [protectedArtistNames]) are kept intact.
 List<String> splitArtists(String tag) {
+  // most tags name one artist: grouping a large library at startup calls this once per track
+  if (!_maybeSeparator.hasMatch(tag)) {
+    final one = tag.trim();
+    return [one.isEmpty ? tag : one];
+  }
   var rest = tag;
   final kept = <String>[];
-  for (final name in protectedArtistNames) {
-    final i = rest.toLowerCase().indexOf(name.toLowerCase());
+  for (final (n, name) in protectedArtistNames.indexed) {
+    final i = rest.toLowerCase().indexOf(_protectedLower[n]);
     if (i >= 0) {
       kept.add(rest.substring(i, i + name.length));
       rest = rest.replaceRange(
@@ -135,7 +147,7 @@ List<String> splitArtists(String tag) {
   final seen = <String>{};
   for (var part in rest.split(_artistSeparator)) {
     part = part.trim().replaceAllMapped(
-      RegExp('\u0001(\\d+)\u0001'),
+      _placeholder,
       (m) => kept[int.parse(m[1]!)],
     );
     if (part.isNotEmpty && seen.add(part.toLowerCase())) out.add(part);

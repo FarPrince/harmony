@@ -18,16 +18,25 @@ import 'ui/warmup.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  warmUpFonts(); // before the first frame: a font weight's first use would otherwise stall an animation
-  MediaKit.ensureInitialized();
   final store = Store();
   await store.init();
   final lib = Library(store);
-  await lib.load();
+  // Started first, so the library file is read from disk and the accent asked over the session bus while libmpv and the
+  // fonts load. The accent is not waited for: it is normally in long before the first frame, and if the portal is slow
+  // the app starts with its own and switches when the desktop's arrives.
+  final loaded = lib.load();
+  final accent = DesktopAccent();
+  accent.start();
+  MediaKit.ensureInitialized();
+  warmUpFirstScreenFonts();
+  await loaded;
   final player = PlayerController(lib);
-  app = AppState(store, lib, player);
+  app = AppState(store, lib, player)..desktopAccent = accent;
 
-  await player.restore(
+  // mpv opens the last song on its own threads: the first frame is built meanwhile (the queue is set at once). Until it
+  // is open nothing is saved, so the resume position cannot be overwritten, and Last.fm is not told about it.
+  var restoring = true;
+  final restored = player.restore(
     lib.cfg['queue'] is Map
         ? Map<String, dynamic>.from(lib.cfg['queue'])
         : null,
@@ -37,6 +46,7 @@ Future<void> main() async {
   String? lastPath;
   var queueSaved = DateTime.now();
   void saveQueue() {
+    if (restoring) return;
     queueSaved = DateTime.now();
     lib.cfgSet('queue', player.snapshot(), notify: false);
   }
@@ -60,17 +70,14 @@ Future<void> main() async {
   app.artistImages = ArtistImages(lib);
   final lastfm = LastFm(lib);
   app.lastfm = lastfm;
-  player.onTrackStart = lastfm.nowPlaying;
-  player.onScrobblePoint = lastfm.scrobble;
+  restored.whenComplete(() {
+    restoring = false;
+    player.onTrackStart = lastfm.nowPlaying;
+    player.onScrobblePoint = lastfm.scrobble;
+  });
   lastfm.flush(); // retry anything queued while offline
   lastfm.loadCachedHistory().then((_) => lastfm.refreshHistoryIfStale());
   MprisService(player, lib).start(); // media keys / KDE media controls; silently skipped without a session bus
-
-  app.desktopAccent = DesktopAccent();
-  await app.desktopAccent.start().timeout(
-    const Duration(seconds: 3),
-    onTimeout: () {},
-  ); // avoid a flash of the wrong accent
 
   app.attachPlaybackListeners();
   // Closing the window asks first: finish the waiting saves (settings, sort order, queue, library), then quit.
@@ -82,6 +89,9 @@ Future<void> main() async {
     },
   );
   runApp(const HarmonyApp());
+  WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
+    scheduleFontWarmUp(); // the weights the first screen did not need, so Now playing never meets a new one
+  });
   // "Refresh on app launch" (Settings → Library): pick up new and deleted files
   if (lib.folders.isNotEmpty && lib.cfgGet<bool>('refreshOnStart', true))
     lib.refresh();
