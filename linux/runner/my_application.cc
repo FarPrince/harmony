@@ -191,7 +191,15 @@ static void my_application_startup(GApplication* application) {
 static void my_application_shutdown(GApplication* application) {
   // MyApplication* self = MY_APPLICATION(object);
 
-  // Perform any actions required at application shutdown.
+  // Flutter quits with g_application_quit() and leaves its window alive (only detached from the application), so the
+  // engine's raster thread kept drawing while exit() unloaded the GL driver: closing during playback could crash.
+  // Destroying the windows here shuts the engine down, and stops its threads, before main() returns.
+  GList* windows = gtk_window_list_toplevels();
+  g_list_foreach(windows, (GFunc)g_object_ref, nullptr);
+  for (GList* link = windows; link != nullptr; link = link->next) {
+    gtk_widget_destroy(GTK_WIDGET(link->data));
+  }
+  g_list_free_full(windows, g_object_unref);
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }

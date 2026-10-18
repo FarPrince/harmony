@@ -32,23 +32,48 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('a position in the last seconds, or none saved, starts at 0', (
+  testWidgets('in the last 5 seconds: the next track, or this one from 0', (
     tester,
   ) async {
     final h = Harness();
-    final a = fakeTrack('A', dur: 200);
-    await h.init(tracks: [a]);
+    final a = fakeTrack('A', dur: 200), b = fakeTrack('B', dur: 300);
+    await h.init(tracks: [a, b]);
     addTearDown(h.dispose);
-    final base = {
-      'paths': [a.path],
-      'pos': 0,
-    };
+    final be = h.backends[0];
 
-    await h.player.restore({...base, 'position': 199000});
-    expect(h.backends[0].at, Duration.zero);
-    await h.player.restore(base); // saved by an older version
-    expect(h.backends[0].at, Duration.zero);
-    await h.player.restore({...base, 'position': 60000});
-    expect(h.backends[0].at, const Duration(seconds: 60));
+    // A is followed by B: B starts from the beginning
+    await h.player.restore({
+      'paths': [a.path, b.path],
+      'pos': 0,
+      'position': 195000,
+    });
+    expect(h.player.current?.title, 'B');
+    expect(be.path, b.path);
+    expect(be.at, Duration.zero);
+
+    // B is the last track: B again, from the beginning
+    await h.player.restore({
+      'paths': [a.path, b.path],
+      'pos': 1,
+      'position': 296000,
+    });
+    expect(h.player.current?.title, 'B');
+    expect(be.at, Duration.zero);
+
+    // just before the last 5 seconds: stays where it was
+    await h.player.restore({
+      'paths': [a.path, b.path],
+      'pos': 0,
+      'position': 194000,
+    });
+    expect(h.player.current?.title, 'A');
+    expect(be.at, const Duration(seconds: 194));
+
+    // saved by an older version (no position): the start of the track
+    await h.player.restore({
+      'paths': [a.path, b.path],
+      'pos': 0,
+    });
+    expect(be.at, Duration.zero);
   });
 }

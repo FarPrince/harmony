@@ -505,10 +505,15 @@ class PlayerController extends ChangeNotifier {
       q.items = tracks;
       q.pos = ((s['pos'] as num?)?.toInt() ?? 0).clamp(0, tracks.length - 1);
       q.shuffle = s['shuffle'] == true; // order is already the saved play order
-      // Start where the track was left, unless that was its last seconds (it would end right away).
+      // Start where the track was left. If that was its last 5 seconds, start the next track in the queue instead, or
+      // this one from the beginning when nothing follows it.
       var at = Duration(milliseconds: (s['position'] as num?)?.toInt() ?? 0);
       final length = q.current!.duration;
-      if (at.isNegative || (length > 0 && at.inSeconds >= length - 2)) {
+      if (at.isNegative) {
+        at = Duration.zero;
+      } else if (length > 0 && at.inMilliseconds >= (length - 5) * 1000) {
+        final next = q.nextIndex(auto: false);
+        if (next != null) q.pos = next;
         at = Duration.zero;
       }
       await _load(autoplay: false, start: at);
