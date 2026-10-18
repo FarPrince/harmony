@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.0}
+%{!?harmony_version:%global harmony_version 1.1.1}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,9 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sun Oct 18 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.1-1
+- The window opens at the size it was closed at, and maximized if it was maximized
+
 * Fri Oct 16 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.0-1
 - New Charts page (needs a Last.fm login): your top tracks, albums and artists for 1 week to all time or a custom range of days, with how far each moved, the scrobbles as a bar graph and a tag cloud; click a chart to open it on the whole page
 - New report of a period in the manner of Last.fm's year in music: scrobbles against the period before, what is new, when you listen (weekday, listening clock, days), the tags over time, a listening fingerprint and quick facts
