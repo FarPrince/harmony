@@ -1076,19 +1076,7 @@ class _LyricsPaneState extends State<LyricsPane>
               label: l.lines.map((e) => e.text).join('\n'),
               container: true,
               child: ExcludeSemantics(
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (r) => const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x00FFFFFF),
-                      Color(0xFFFFFFFF),
-                      Color(0xFFFFFFFF),
-                      Color(0x00FFFFFF),
-                    ],
-                    stops: [0, .14, .86, 1],
-                  ).createShader(r),
+                child: EdgeFade(
                   child: Listener(
                     onPointerSignal: (e) {
                       if (e is PointerScrollEvent) _userTouch();
@@ -1171,6 +1159,36 @@ class _QuietScrollbarState extends State<QuietScrollbar> {
   );
 }
 
+/// Fades [child] out toward its top and bottom edges: over [fraction] of its height, or over [extent] pixels when given.
+class EdgeFade extends StatelessWidget {
+  const EdgeFade({super.key, required this.child, this.fraction = .14, this.extent});
+  final Widget child;
+  final double fraction;
+  final double? extent;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (r) {
+      final f = extent == null || r.height <= 0
+          ? fraction
+          : (extent! / r.height).clamp(0.0, .5);
+      return LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: const [
+          Color(0x00FFFFFF),
+          Color(0xFFFFFFFF),
+          Color(0xFFFFFFFF),
+          Color(0x00FFFFFF),
+        ],
+        stops: [0, f, 1 - f, 1],
+      ).createShader(r);
+    },
+    child: child,
+  );
+}
+
 /// The queue keeps the playing track at the top: it scrolls whenever the position in the queue changes.
 class QueuePane extends StatefulWidget {
   const QueuePane({super.key});
@@ -1180,6 +1198,9 @@ class QueuePane extends StatefulWidget {
 
 class _QueuePaneState extends State<QueuePane> {
   static const rowExtent = 72.0;
+
+  /// Height of the fade at each end; the list is padded by as much, so the playing row sits just below the top fade.
+  static const fade = 32.0;
   final scroll = ScrollController();
   int _lastPos = -1;
 
@@ -1228,85 +1249,105 @@ class _QueuePaneState extends State<QueuePane> {
     if (p.q.items.isEmpty) {
       return EmptyState(Icons.queue_music, tr('empty.queue'));
     }
-    return ReorderableListView.builder(
-      scrollController: scroll,
-      itemExtent: rowExtent,
-      buildDefaultDragHandles: false,
-      itemCount: p.q.items.length,
-      onReorderItem: p.move,
-      itemBuilder: (c, i) {
-        final t = p.q.items[i];
-        final cur = i == p.q.pos;
-        final fg = cur ? cs.onSecondaryContainer : cs.onSurface;
-        final dim = cur
-            ? cs.onSecondaryContainer.withValues(alpha: .75)
-            : cs.onSurfaceVariant;
-        // A lean row (no ListTile / IconButton): a queue of hundreds is built in one go when the tab opens.
-        return Padding(
-          key: ValueKey('${t.path}#$i'),
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Material(
-            color: cur ? cs.secondaryContainer : Colors.transparent,
-            shape: Shapes.rect(Shapes.lgPlus),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => p.playIndex(i),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 12, right: 4),
-                child: Row(
-                  children: [
-                    ReorderableDragStartListener(
-                      index: i,
-                      child: Icon(Icons.drag_indicator, size: 18, color: dim),
-                    ),
-                    const SizedBox(width: 10),
-                    CoverArt(t, size: 44, radius: Shapes.md),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: fg,
-                            ),
-                          ),
-                          Text(
-                            t.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: dim),
-                          ),
-                        ],
+    // room for the widest number, so the covers line up from row 9 to row 10
+    final numWidth = 8.0 * '${p.q.items.length}'.length;
+    return EdgeFade(
+      extent: fade,
+      child: ReorderableListView.builder(
+        scrollController: scroll,
+        padding: const EdgeInsets.symmetric(vertical: fade),
+        itemExtent: rowExtent,
+        buildDefaultDragHandles: false,
+        itemCount: p.q.items.length,
+        onReorderItem: p.move,
+        itemBuilder: (c, i) {
+          final t = p.q.items[i];
+          final cur = i == p.q.pos;
+          final fg = cur ? cs.onSecondaryContainer : cs.onSurface;
+          final dim = cur
+              ? cs.onSecondaryContainer.withValues(alpha: .75)
+              : cs.onSurfaceVariant;
+          // A lean row (no ListTile / IconButton): a queue of hundreds is built in one go when the tab opens.
+          return Padding(
+            key: ValueKey('${t.path}#$i'),
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Material(
+              color: cur ? cs.secondaryContainer : Colors.transparent,
+              shape: Shapes.rect(Shapes.lgPlus),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => p.playIndex(i),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 4),
+                  child: Row(
+                    children: [
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: Icon(Icons.drag_indicator, size: 18, color: dim),
                       ),
-                    ),
-                    Text(
-                      fmtTime(t.duration),
-                      style: TextStyle(fontSize: 12, color: dim),
-                    ),
-                    Tooltip(
-                      message: tr('common.delete'),
-                      child: InkResponse(
-                        radius: 18,
-                        onTap: () => p.removeAt(i),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Icon(Icons.close, size: 18, color: dim),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        width: numWidth,
+                        child: Text(
+                          '${i + 1}',
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: dim,
+                            fontWeight: cur ? FontWeight.w600 : null,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      CoverArt(t, size: 44, radius: Shapes.md),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: fg,
+                              ),
+                            ),
+                            Text(
+                              t.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: dim),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        fmtTime(t.duration),
+                        style: TextStyle(fontSize: 12, color: dim),
+                      ),
+                      Tooltip(
+                        message: tr('common.delete'),
+                        child: InkResponse(
+                          radius: 18,
+                          onTap: () => p.removeAt(i),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Icon(Icons.close, size: 18, color: dim),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
