@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.3}
+%{!?harmony_version:%global harmony_version 1.1.5}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,14 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Tue Oct 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.5-1
+- Lyrics files are found when named the way lyrics downloaders name them ("Title - Artist1,Artist2,…", "(with …)", "- Demo", a "_" for a ":"), and by the title, artist and length in a .lrc header; a header length far from the song's is taken as another version and skipped
+- The queue numbers each song and fades out at its top and bottom like the lyrics
+- More room above the play button in the player bar
+
+* Sun Oct 18 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.4-1
+- Starts about a third faster: fonts, the library and the last song load while the first frame is built
+
 * Sun Oct 18 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.3-1
 - The playing song resumes where it was left when Harmony starts again; one closed in its last 5 seconds starts the next song in the queue instead
 - Fixed a crash when closing the window while a song was playing
