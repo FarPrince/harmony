@@ -49,6 +49,41 @@ Set<String> _names(String credit) => {
   ],
 }..remove('');
 
+/// One way to read a lyrics file's name or header as a title and the artists credited.
+class _Reading {
+  _Reading(String title, String credit)
+    : key = lyricKey(title),
+      core = coreKey(title),
+      credited = credit.isNotEmpty,
+      creditKey = lyricKey(credit),
+      names = credit.isEmpty ? const {} : _names(credit);
+  final String key, core, creditKey;
+  final bool credited;
+  final Set<String> names;
+}
+
+/// A lyrics file with its name and header parsed once, so scoring it again costs a few set lookups.
+class LyricsCandidate {
+  LyricsCandidate(this.path, [this.tags])
+    : nameKey = lyricKey(p.basenameWithoutExtension(path)),
+      _reads = [
+        if (tags?.title case final String ti) _Reading(ti, tags?.artist ?? ''),
+        for (final (title, credit) in _readings(p.basenameWithoutExtension(path))) _Reading(title, credit),
+      ];
+
+  final String path, nameKey;
+  final LrcTags? tags;
+  final List<_Reading> _reads;
+
+  bool get synced => path.toLowerCase().endsWith('.lrc');
+
+  /// Every key a [LyricsQuery] can find this file by: its whole name, and each reading's title as is and loosely.
+  Set<String> get keys => {
+    nameKey,
+    for (final r in _reads) ...[r.key, r.core],
+  }..remove('');
+}
+
 /// What a track can be looked up by.
 class LyricsQuery {
   LyricsQuery._(this.baseKey, this.exact, this.core, this.artists, this.duration);
@@ -75,6 +110,9 @@ class LyricsQuery {
   /// Seconds, 0 when unknown.
   final double duration;
 
+  /// The keys to look candidates up by: a file that matches at all is filed under one of them.
+  Set<String> get keys => {baseKey, ...exact, ...core}..remove('');
+
   /// The title an audio file's name gives, "01 Artist - Title" → "Title", else the name after its first " - ".
   static Iterable<String> _fileTitles(String base, Set<String> artists) sync* {
     for (final name in {base, base.replaceFirst(_trackNo, '')}) {
@@ -94,43 +132,39 @@ class LyricsQuery {
     }
   }
 
-  bool _byArtist(String credit) {
-    final key = lyricKey(credit);
-    for (final n in _names(credit)) {
-      if (artists.contains(n)) return true;
-    }
+  bool _byArtist(_Reading r) {
+    if (r.names.any(artists.contains)) return true;
     // "Title - Demo - Artist": the credit holds more than artists
-    return artists.any((a) => a.length >= 4 && key.contains(a));
+    return artists.any((a) => a.length >= 4 && r.creditKey.contains(a));
   }
 
-  /// How well a lyrics file named [name] (no extension) with header [tags] fits, 0 for not at all. Beside the track
-  /// ([sameFolder]) a matching title is enough; anywhere else the artist has to match too. [siblings] are the
-  /// [exactTitles] of the other tracks in the folder: a loose match never takes a file that is exactly another track's.
-  /// A header length more than [_lengthSlack] off the track's means another version (a remix, a live take), so only a
-  /// file named exactly like the track still counts; one that agrees within [_lengthMatch] scores a little higher.
+  /// How well [c] fits, 0 for not at all. Beside the track ([sameFolder]) a matching title is enough; anywhere else the
+  /// artist has to match too. [isSibling] tells the exact titles of the other tracks in the folder: a loose match never
+  /// takes a file that is exactly another track's. A header length more than [_lengthSlack] off the track's means
+  /// another version (a remix, a live take), so only a file named exactly like the track still counts; one that agrees
+  /// within [_lengthMatch] scores a little higher.
   int score(
-    String name, {
+    LyricsCandidate c, {
     required bool sameFolder,
-    Set<String> siblings = const {},
-    LrcTags? tags,
+    bool Function(String key)? isSibling,
   }) {
-    final len = tags?.length, ti = tags?.title;
+    final len = c.tags?.length;
     final gap = len == null || duration <= 0 ? null : (len - duration).abs();
     final bonus = gap != null && gap <= _lengthMatch ? 1 : 0;
-    if (lyricKey(name) == baseKey) return 12 + bonus;
+    if (c.nameKey == baseKey) return 12 + bonus;
     if (gap != null && gap > _lengthSlack) return 0;
     var best = 0;
-    for (final (title, credit) in [
-      if (ti != null) (ti, tags?.artist ?? ''),
-      ..._readings(name),
-    ]) {
-      final k = lyricKey(title), c = coreKey(title);
-      final exactly = exact.contains(k);
-      if (!exactly && (!core.contains(c) || siblings.contains(k) || siblings.contains(c))) continue;
+    for (final r in c._reads) {
+      final exactly = exact.contains(r.key);
+      if (!exactly &&
+          (!core.contains(r.core) ||
+              (isSibling != null && (isSibling(r.key) || isSibling(r.core))))) {
+        continue;
+      }
       final int s;
-      if (credit.isEmpty) {
+      if (!r.credited) {
         s = sameFolder ? (exactly ? 4 : 2) : 0;
-      } else if (_byArtist(credit)) {
+      } else if (_byArtist(r)) {
         s = exactly ? 5 : 3;
       } else {
         s = sameFolder && exactly ? 1 : 0;
@@ -143,16 +177,45 @@ class LyricsQuery {
   static const _lengthSlack = 8.0, _lengthMatch = 3.0;
 }
 
-/// Exact title keys of an audio file going only by its name, for [LyricsQuery.score]'s `siblings`.
+/// Exact title keys of an audio file going only by its name, for telling a track's siblings apart.
 Set<String> exactTitles(String audioPath) {
   final base = p.basenameWithoutExtension(audioPath);
   final parts = base.replaceFirst(_trackNo, '').split(_sep);
   return {lyricKey(base), lyricKey(parts.skip(parts.length > 1 ? 1 : 0).join(' - '))}..remove('');
 }
 
-/// Keys a lyrics file is filed under in the index, so a track's [LyricsQuery.core] titles find it.
-Set<String> indexKeys(String name, [LrcTags? tags]) => {
-  lyricKey(name),
-  for (final (title, _) in _readings(name)) coreKey(title),
-  if (tags?.title case final String ti) coreKey(ti),
-}..remove('');
+/// One folder's lyrics files and audio titles, parsed once and kept until the folder changes (a file added, removed or
+/// renamed changes the folder's modification time).
+class LyricsFolder {
+  LyricsFolder(this.modified);
+
+  final int modified;
+  final _byKey = <String, List<LyricsCandidate>>{};
+  final _titlesOf = <String, Set<String>>{};
+  final _titleCount = <String, int>{};
+
+  void addLyrics(LyricsCandidate c) {
+    for (final k in c.keys) {
+      (_byKey[k] ??= []).add(c);
+    }
+  }
+
+  void addAudio(String path) {
+    final keys = _titlesOf[path] = exactTitles(path);
+    for (final k in keys) {
+      _titleCount[k] = (_titleCount[k] ?? 0) + 1;
+    }
+  }
+
+  /// The files here that could fit [q] (see [LyricsQuery.keys]).
+  Iterable<LyricsCandidate> candidates(LyricsQuery q) => {
+    for (final k in q.keys) ...?_byKey[k],
+  };
+
+  /// Whether [key] is exactly the title of a track here other than [self] (and not one of [self]'s own titles).
+  bool isSibling(String key, String self, LyricsQuery q) {
+    if (q.exact.contains(key)) return false;
+    final n = _titleCount[key] ?? 0;
+    return n - ((_titlesOf[self]?.contains(key) ?? false) ? 1 : 0) > 0;
+  }
+}

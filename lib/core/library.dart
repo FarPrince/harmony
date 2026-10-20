@@ -341,8 +341,11 @@ class Library extends ChangeNotifier {
   }
 
   // ── lyrics (local only: nothing here ever touches the network) ──
-  /// Lyrics files under the library and lyrics folders, by [indexKeys] of their names and headers.
-  Map<String, List<String>> _lyricsIndex = {};
+  /// Lyrics files under the library and lyrics folders, by [LyricsCandidate.keys].
+  Map<String, List<LyricsCandidate>> _lyricsIndex = {};
+
+  /// Each folder's lyrics files and audio titles, so a lookup never lists a folder that has not changed.
+  Map<String, LyricsFolder> _lyricsFolders = {};
 
   /// The .lrc headers read so far, by path.
   final _lrcTags = <String, LrcTags?>{};
@@ -363,30 +366,71 @@ class Library extends ChangeNotifier {
     indexLyrics();
   }
 
+  static int? _modified(String dir) {
+    try {
+      return Directory(dir).statSync().modified.microsecondsSinceEpoch;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Indexes every .lrc/.txt under the library folders and extra lyrics folders by the titles their names and
-  /// headers could hold.
+  /// headers could hold, and takes note of each folder's audio files on the way.
   Future<void> indexLyrics() async {
-    final idx = <String, List<String>>{};
+    final idx = <String, List<LyricsCandidate>>{};
+    final dirs = <String, LyricsFolder>{};
+    final seen = <String>{};
     _lrcTags.clear();
     for (final root in {...folders, ...lyricsFolders}) {
       try {
         await for (final e in Directory(
           root,
         ).list(recursive: true, followLinks: false).handleError((_) {})) {
-          if (e is! File) continue;
+          if (e is! File || !seen.add(e.path)) continue;
           final ext = p.extension(e.path).toLowerCase();
-          if (!_lyricExts.contains(ext)) continue;
-          final tags = ext == '.lrc'
-              ? _lrcTags[e.path] = await LrcTags.read(e.path)
-              : null;
-          for (final k in indexKeys(p.basenameWithoutExtension(e.path), tags)) {
-            (idx[k] ??= []).add(e.path);
+          final lyric = _lyricExts.contains(ext);
+          if (!lyric && !supportedFileExtensions.contains(ext)) continue;
+          final dir = p.dirname(e.path);
+          final folder = dirs[dir] ??= LyricsFolder(_modified(dir) ?? 0);
+          if (!lyric) {
+            folder.addAudio(e.path);
+            continue;
+          }
+          final c = LyricsCandidate(
+            e.path,
+            ext == '.lrc' ? _lrcTags[e.path] = await LrcTags.read(e.path) : null,
+          );
+          folder.addLyrics(c);
+          for (final k in c.keys) {
+            (idx[k] ??= []).add(c);
           }
         }
       } catch (_) {}
     }
     _lyricsIndex = idx;
+    _lyricsFolders = dirs;
     notifyListeners();
+  }
+
+  /// [dir] as it is now: the indexed snapshot while the folder is unchanged, else listed again.
+  LyricsFolder? _lyricsFolder(String dir) {
+    final m = _modified(dir);
+    if (m == null) return null;
+    final have = _lyricsFolders[dir];
+    if (have != null && have.modified == m) return have;
+    final folder = LyricsFolder(m);
+    try {
+      for (final e in Directory(dir).listSync(followLinks: false)) {
+        if (e is! File) continue;
+        final ext = p.extension(e.path).toLowerCase();
+        if (_lyricExts.contains(ext)) {
+          folder.addLyrics(LyricsCandidate(e.path, _tagsOf(e.path)));
+        } else if (supportedFileExtensions.contains(ext)) {
+          folder.addAudio(e.path);
+        }
+      }
+    } catch (_) {}
+    return _lyricsFolders[dir] = folder;
   }
 
   LrcTags? _tagsOf(String path) => path.toLowerCase().endsWith('.lrc')
@@ -401,66 +445,47 @@ class Library extends ChangeNotifier {
     }
   }
 
-  /// Where lyrics for [t] would come from (without reading them), or null. The track's own folder is listed fresh and
-  /// wins over the index; ties go to a synced .lrc.
+  /// Where lyrics for [t] would come from (without reading them), or null. The track's own folder wins over the index;
+  /// ties go to a synced .lrc.
   String? lyricsSource(Track t) {
     if (t.lyrics != null && t.lyrics!.trim().isNotEmpty) return 'tag';
     if (!cfgGet('lyricsFiles', true)) return null;
     final q = LyricsQuery(t);
-    String? best;
+    LyricsCandidate? best;
     var bestScore = 0;
-    void consider(String f, int s) {
+    void consider(LyricsCandidate c, int s) {
       if (s > bestScore ||
-          (s == bestScore && s > 0 && f.toLowerCase().endsWith('.lrc') &&
-              !best!.toLowerCase().endsWith('.lrc'))) {
-        best = f;
+          (s == bestScore && s > 0 && c.synced && !best!.synced)) {
+        best = c;
         bestScore = s;
       }
     }
 
     final dir = p.dirname(t.path);
-    final lyrics = <String>[];
-    final siblings = <String>{};
-    try {
-      for (final e in Directory(dir).listSync(followLinks: false)) {
-        if (e is! File || e.path == t.path) continue;
-        final ext = p.extension(e.path).toLowerCase();
-        if (_lyricExts.contains(ext)) {
-          lyrics.add(e.path);
-        } else if (supportedFileExtensions.contains(ext)) {
-          siblings.addAll(exactTitles(e.path));
-        }
-      }
-    } catch (_) {}
-    siblings.removeAll(q.exact);
-    for (final f in lyrics) {
-      consider(
-        f,
-        q.score(
-          p.basenameWithoutExtension(f),
-          sameFolder: true,
-          siblings: siblings,
-          tags: _tagsOf(f),
-        ),
-      );
-    }
-    if (best != null) return best;
-
-    final seen = <String>{};
-    for (final k in {q.baseKey, ...q.core}) {
-      for (final f in _lyricsIndex[k] ?? const <String>[]) {
-        if (p.dirname(f) == dir || !seen.add(f)) continue;
+    final folder = _lyricsFolder(dir);
+    if (folder != null) {
+      for (final c in folder.candidates(q)) {
         consider(
-          f,
+          c,
           q.score(
-            p.basenameWithoutExtension(f),
-            sameFolder: false,
-            tags: _tagsOf(f),
+            c,
+            sameFolder: true,
+            isSibling: (k) => folder.isSibling(k, t.path, q),
           ),
         );
       }
+      if (best != null) return best!.path;
     }
-    return best != null && File(best!).existsSync() ? best : null;
+
+    final seen = <String>{};
+    for (final k in q.keys) {
+      for (final c in _lyricsIndex[k] ?? const <LyricsCandidate>[]) {
+        if (p.dirname(c.path) == dir || !seen.add(c.path)) continue;
+        consider(c, q.score(c, sameFolder: false));
+      }
+    }
+    final found = best?.path;
+    return found != null && File(found).existsSync() ? found : null;
   }
 
   /// Manual/embedded lyrics first, then local files. Never goes online.
