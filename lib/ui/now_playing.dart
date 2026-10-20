@@ -1201,7 +1201,10 @@ class _QueuePaneState extends State<QueuePane> {
 
   /// Height of the fade at each end; the list is padded by as much, so the playing row sits just below the top fade.
   static const fade = 32.0;
-  final scroll = ScrollController();
+  // Starts at the playing row, so the first frame lays out the rows on screen and not the top of the queue as well.
+  late final scroll = ScrollController(
+    initialScrollOffset: math.max(0, app.player.q.pos) * rowExtent,
+  );
   int _lastPos = -1;
 
   @override
