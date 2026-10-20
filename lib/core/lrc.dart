@@ -1,3 +1,62 @@
+import 'dart:convert';
+import 'dart:io';
+
+/// The "[ti:…]", "[ar:…]", "[al:…]" and "[length:…]" header lyrics downloaders write at the top of a .lrc file.
+class LrcTags {
+  const LrcTags({this.title, this.artist, this.album, this.length});
+  final String? title, artist, album;
+
+  /// Seconds.
+  final double? length;
+
+  static final _tag = RegExp(r'^\[([a-zA-Z]+):(.*)\]$');
+  static final _time = RegExp(r'^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$');
+
+  /// The header of [text], or null when there is none. Stops at the first lyric line.
+  static LrcTags? parse(String text) {
+    final tags = <String, String>{};
+    for (final raw in text.split(RegExp(r'\r?\n'))) {
+      final line = raw.replaceFirst('﻿', '').trim();
+      if (line.isEmpty) continue;
+      final m = _tag.firstMatch(line);
+      if (m == null) break;
+      final v = m.group(2)!.trim();
+      if (v.isNotEmpty) tags[m.group(1)!.toLowerCase()] = v;
+    }
+    final t = _time.firstMatch(tags['length'] ?? '');
+    final length = t == null
+        ? null
+        : int.parse(t.group(1) ?? '0') * 3600 + int.parse(t.group(2)!) * 60 + double.parse(t.group(3)!);
+    if (tags['ti'] == null && tags['ar'] == null && length == null) return null;
+    return LrcTags(title: tags['ti'], artist: tags['ar'], album: tags['al'], length: length);
+  }
+
+  /// Reads only the start of the file: the header is a few short lines.
+  static LrcTags? readSync(String path) {
+    RandomAccessFile? f;
+    try {
+      f = File(path).openSync();
+      return parse(utf8.decode(f.readSync(2048), allowMalformed: true));
+    } catch (_) {
+      return null;
+    } finally {
+      f?.closeSync();
+    }
+  }
+
+  static Future<LrcTags?> read(String path) async {
+    RandomAccessFile? f;
+    try {
+      f = await File(path).open();
+      return parse(utf8.decode(await f.read(2048), allowMalformed: true));
+    } catch (_) {
+      return null;
+    } finally {
+      await f?.close();
+    }
+  }
+}
+
 class LyricLine {
   const LyricLine(this.time, this.text);
   final double time;

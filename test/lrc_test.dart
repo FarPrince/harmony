@@ -28,4 +28,14 @@ void main() {
     expect(p.lines.length, 2);
     expect(p.activeAt(5), -1);
   });
+
+  test('reads the [ti:]/[ar:]/[al:]/[length:] header', () {
+    final h = LrcTags.parse(
+      '\ufeff[ti:River Lea]\r\n[al:25]\n[ar:Adele]\n[length: 03:45.43]\n[00:01.00]line\n[ti:not header]',
+    )!;
+    expect([h.title, h.artist, h.album], ['River Lea', 'Adele', '25']);
+    expect(h.length, closeTo(225.43, 1e-9));
+    expect(LrcTags.parse('[00:01.00]no header'), isNull);
+    expect(LrcTags.parse('[ti:]\n[by:someone]'), isNull);
+  });
 }

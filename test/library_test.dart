@@ -235,7 +235,7 @@ void lyricsTests() {
     });
     tearDown(() => tmp.deleteSync(recursive: true));
 
-    Track mk(String file, String title, String artist) {
+    Track mk(String file, String title, String artist, {double duration = 0}) {
       File('${tmp.path}/music/Artist X/$file').writeAsStringSync('x');
       return Track(
         path: '${tmp.path}/music/Artist X/$file',
@@ -244,6 +244,7 @@ void lyricsTests() {
         album: 'A',
         albumArtist: artist,
         genre: 'g',
+        duration: duration,
       );
     }
 
@@ -291,6 +292,68 @@ void lyricsTests() {
       expect(lib.lyricsFor(u), isNull);
       lib.cfgSet('lyricsFiles', true);
       expect(lib.lyricsFor(mk('g.mp3', 'Nothing Here', 'Artist X')), isNull);
+    });
+
+    void lrc(String name, String text) =>
+        File('${tmp.path}/music/Artist X/$name.lrc').writeAsStringSync(text);
+
+    test('beside the file: "Title - Artist1,Artist2,…" and other downloader names', () {
+      lrc('Single Pasanga - Hiphop Tamizha,Gana Balachanda,Gana Ulagam Dharani,Arivu', 'pasanga');
+      lrc('Fear Song (From Devara Part 1)', 'fear');
+      lrc('So Familiar - Demo - Jean Castel', 'demo');
+      lrc('Baila Conmigo (with Rauw Alejandro) - Selena Gomez,Rauw Alejandro', 'baila');
+      lrc('Enemy (with JID) - from the series Arcane League of Legends - Imagine Dragons,JID', 'enemy');
+      lrc('Short Sam - i wish', 'wish');
+      final cases = {
+        mk('Hiphop Tamizha - Single Pasanga.flac', 'Single Pasanga', 'Hiphop Tamizha'): 'pasanga',
+        mk('Anirudh Ravichander - Fear Song (From _Devara Part 1_).flac',
+            'Fear Song (From "Devara Part 1") [Tamil]', 'Anirudh Ravichander'): 'fear',
+        mk('Jean Castel - So Familiar.flac', 'So Familiar', 'Jean Castel'): 'demo',
+        mk('Selena Gomez - Baila Conmigo.flac', 'Baila Conmigo', 'Selena Gomez'): 'baila',
+        mk('Imagine Dragons - Enemy feat. J.I.D. (from the series Arcane League of Legends).flac',
+            'Enemy (from the series Arcane League of Legends)', 'Imagine Dragons, JID'): 'enemy',
+        mk('Sam Short - i wish.flac', 'i wish', 'Sam Short'): 'wish',
+      };
+      cases.forEach((t, want) => expect(lib.lyricsFor(t), want, reason: t.path));
+    });
+
+    test('a loose title match never takes the lyrics of another track in the folder', () {
+      lrc('Song - Artist X', 'original');
+      final orig = mk('Artist X - Song.flac', 'Song', 'Artist X');
+      final live = mk('Artist X - Song (Live).flac', 'Song (Live)', 'Artist X');
+      expect(lib.lyricsFor(orig), 'original');
+      expect(lib.lyricsFor(live), isNull);
+      lrc('Song (Live) - Artist X', 'live');
+      expect(lib.lyricsFor(live), 'live');
+    });
+
+    test('the .lrc header names the song when the file name does not', () {
+      final t = mk('Adele - River Lea.flac', 'River Lea', 'Adele', duration: 225.4);
+      lrc('lyrics (1)', '[ti:River Lea]\n[al:25]\n[ar:Adele]\n[length: 03:45.43]\n[00:01.00]river');
+      expect(lib.lyricsFor(t), contains('river'));
+    });
+
+    test('a header length far from the track\'s means another version', () {
+      final t = mk('Adele - River Lea.flac', 'River Lea', 'Adele', duration: 225.4);
+      lrc('River Lea - Adele', '[ti:River Lea]\n[ar:Adele]\n[length: 06:00.00]\n[00:01.00]extended');
+      expect(lib.lyricsFor(t), isNull);
+      lrc('River Lea (Edit) - Adele', '[ti:River Lea]\n[ar:Adele]\n[length: 03:46.00]\n[00:01.00]edit');
+      expect(lib.lyricsFor(t), contains('edit'));
+      lrc('Adele - River Lea', '[length: 06:00.00]\n[00:01.00]named like the track');
+      expect(lib.lyricsFor(t), contains('named like the track'));
+    });
+
+    test('elsewhere, the artist has to match as well as the title', () async {
+      final t = mk('Artist X - Starboy.flac', 'Starboy', 'Artist X');
+      File('${tmp.path}/lyrics/nested/Starboy - Someone Else.lrc')
+          .writeAsStringSync('[00:01.00]wrong');
+      lib.addLyricsFolder('${tmp.path}/lyrics');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(lib.lyricsFor(t), isNull);
+      File('${tmp.path}/lyrics/nested/Starboy - Artist X,Daft Punk.lrc')
+          .writeAsStringSync('[00:01.00]right');
+      await lib.indexLyrics();
+      expect(lib.lyricsFor(t), contains('right'));
     });
   });
 }
