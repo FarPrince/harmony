@@ -1249,8 +1249,22 @@ class _QueuePaneState extends State<QueuePane> {
     if (p.q.items.isEmpty) {
       return EmptyState(Icons.queue_music, tr('empty.queue'));
     }
-    // room for the widest number, so the covers line up from row 9 to row 10
-    final numWidth = 8.0 * '${p.q.items.length}'.length;
+    // Room for the widest number in this font, so the covers line up from row 9 to row 10 (and from 99 to 100).
+    final numStyle = TextStyle(
+      fontSize: 12,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final measure = TextPainter(
+      text: TextSpan(
+        text: '${p.q.items.length}',
+        style: DefaultTextStyle.of(context).style.merge(numStyle),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final numWidth = measure.width.ceilToDouble() + 1;
+    measure.dispose();
     return EdgeFade(
       extent: fade,
       child: ReorderableListView.builder(
@@ -1291,11 +1305,12 @@ class _QueuePaneState extends State<QueuePane> {
                         child: Text(
                           '${i + 1}',
                           textAlign: TextAlign.end,
-                          style: TextStyle(
-                            fontSize: 12,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: numStyle.copyWith(
                             color: dim,
                             fontWeight: cur ? FontWeight.w600 : null,
-                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
