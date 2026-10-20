@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
+import 'package:flutter/cupertino.dart' show CupertinoTheme, CupertinoThemeData;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
@@ -430,12 +431,21 @@ class _FrozenTheme extends StatefulWidget {
 
 class _FrozenThemeState extends State<_FrozenTheme> {
   ThemeData? _held;
+  CupertinoThemeData? _heldCupertino;
 
   @override
   Widget build(BuildContext context) {
     final live = Theme.of(context);
-    if (!widget.frozen) _held = live;
-    return Theme(data: _held ?? live, child: widget.child);
+    if ((!widget.frozen || _held == null) && !identical(live, _held)) {
+      _held = live;
+      _heldCupertino = MaterialBasedCupertinoThemeData(materialTheme: live);
+    }
+    // A Theme hands on the Cupertino theme from above it, and Theme.of depends on that too: hold it as well, or every
+    // re-theme behind Now playing (each track change) still rebuilds the whole page.
+    return CupertinoTheme(
+      data: _heldCupertino!,
+      child: Theme(data: _held!, child: widget.child),
+    );
   }
 }
 
