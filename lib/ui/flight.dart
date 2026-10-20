@@ -97,73 +97,110 @@ class FlightOverlay extends StatelessWidget {
   final double fromRadius, toRadius;
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) {
-        final e = Motion.spatial.transform(animation.value);
-        final cover = Rect.lerp(from.cover, to.cover, e)!;
-        final title = Rect.lerp(from.title, to.title, e)!;
-        final sub = Rect.lerp(from.sub, to.sub, e)!;
-        Color mix(Color a, Color b) => Color.lerp(a, b, e)!;
-        Widget pill(
-          Rect r,
-          String text,
-          double size,
-          FontWeight w,
-          Color fg,
-          Color bg,
-        ) => Positioned.fromRect(
-          rect: r,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(Shapes.full),
-            ),
-            child: Center(
-              child: Text(
-                text,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.clip,
-                style: TextStyle(fontSize: size, fontWeight: w, color: fg),
+  Widget build(BuildContext context) {
+    // The pieces are laid out once and only scaled on the way: a cover drawn at every in-between size decoded the image
+    // again at each size bucket it crossed (a pop mid-flight), and text laid out at every in-between font size re-shaped
+    // and re-snapped its glyphs each frame (a wobble). The cover is decoded at the bigger end, which Now playing already
+    // has cached; the text at the size it lands at, so it ends crisp.
+    final coverSize = from.cover.width > to.cover.width
+        ? from.cover.width
+        : to.cover.width;
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, _) {
+          final e = Motion.spatial.transform(animation.value);
+          final cover = Rect.lerp(from.cover, to.cover, e)!;
+          final title = Rect.lerp(from.title, to.title, e)!;
+          final sub = Rect.lerp(from.sub, to.sub, e)!;
+          Color mix(Color a, Color b) => Color.lerp(a, b, e)!;
+          Widget pill(
+            Rect r,
+            String text,
+            double size,
+            double layoutSize,
+            FontWeight w,
+            Color fg,
+            Color bg,
+          ) {
+            final k = size / layoutSize;
+            return Positioned.fromRect(
+              rect: r,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(Shapes.full),
+                ),
+                child: ClipRect(
+                  child: Center(
+                    child: Transform.scale(
+                      scale: k,
+                      child: OverflowBox(
+                        minWidth: 0,
+                        maxWidth: k > 0 ? r.width / k : r.width,
+                        minHeight: 0,
+                        maxHeight: double.infinity,
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            fontSize: layoutSize,
+                            fontWeight: w,
+                            color: fg,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        );
-        final bg = mix(
-          fromScheme.onSurface.withValues(alpha: .10),
-          toScheme.onSurface.withValues(alpha: .10),
-        );
-        return Stack(
-          children: [
-            Positioned.fromRect(
-              rect: cover,
-              child: CoverArt(
-                track,
-                size: cover.width,
-                radius: lerpDouble(fromRadius, toRadius, e)!,
+            );
+          }
+
+          final bg = mix(
+            fromScheme.onSurface.withValues(alpha: .10),
+            toScheme.onSurface.withValues(alpha: .10),
+          );
+          final radius = lerpDouble(fromRadius, toRadius, e)!;
+          return Stack(
+            children: [
+              Positioned.fromRect(
+                rect: cover,
+                child: FittedBox(
+                  fit: BoxFit.fill,
+                  child: CoverArt(
+                    track,
+                    size: coverSize,
+                    radius: cover.width > 0
+                        ? radius * coverSize / cover.width
+                        : radius,
+                  ),
+                ),
               ),
-            ),
-            pill(
-              title,
-              track.title,
-              lerpDouble(fromTitleSize, toTitleSize, e)!,
-              FontWeight.w800,
-              mix(fromScheme.onSurface, toScheme.onSurface),
-              bg,
-            ),
-            pill(
-              sub,
-              '${track.artists.join(', ')} • ${track.album}',
-              lerpDouble(fromSubSize, toSubSize, e)!,
-              FontWeight.w400,
-              mix(fromScheme.onSurfaceVariant, toScheme.onSurfaceVariant),
-              bg,
-            ),
-          ],
-        );
-      },
-    ),
-  );
+              pill(
+                title,
+                track.title,
+                lerpDouble(fromTitleSize, toTitleSize, e)!,
+                toTitleSize,
+                FontWeight.w800,
+                mix(fromScheme.onSurface, toScheme.onSurface),
+                bg,
+              ),
+              pill(
+                sub,
+                '${track.artists.join(', ')} • ${track.album}',
+                lerpDouble(fromSubSize, toSubSize, e)!,
+                toSubSize,
+                FontWeight.w400,
+                mix(fromScheme.onSurfaceVariant, toScheme.onSurfaceVariant),
+                bg,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }

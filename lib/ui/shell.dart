@@ -87,7 +87,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
         ? measureFlight(box, 'barCover', 'barTitle', 'barSub')
         : measureFlight(box, 'npCover', 'npTitle', 'npMeta');
     if (from == null) return;
-    flightActive.value = true;
+    // The real pieces hide in the frame the flying ones first show, not a frame before (that frame had neither).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final b = _space.currentContext?.findRenderObject();
       final to = !mounted || b is! RenderBox
@@ -95,10 +95,8 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
           : (opening
                 ? measureFlight(b, 'npCover', 'npTitle', 'npMeta')
                 : measureFlight(b, 'barCover', 'barTitle', 'barSub'));
-      if (to == null) {
-        flightActive.value = false;
-        return;
-      }
+      if (to == null) return;
+      flightActive.value = true;
       setState(() {
         _from = from;
         _to = to;
