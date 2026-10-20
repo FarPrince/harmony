@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.5}
+%{!?harmony_version:%global harmony_version 1.1.6}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,9 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Wed Oct 21 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.6-1
+- The cover, title and artist glide smoothly into and out of Now playing: the cover no longer flashes grey mid-flight and the text no longer wobbles
+
 * Tue Oct 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.5-1
 - Lyrics files are found when named the way lyrics downloaders name them ("Title - Artist1,Artist2,…", "(with …)", "- Demo", a "_" for a ":"), and by the title, artist and length in a .lrc header; a header length far from the song's is taken as another version and skipped
 - The queue numbers each song and fades out at its top and bottom like the lyrics
