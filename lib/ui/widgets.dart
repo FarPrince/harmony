@@ -133,7 +133,7 @@ const double playerBarMargin = 12;
 
 /// Height of the dock itself.
 double playerBarDock(bool narrow, bool integrated) =>
-    narrow ? (integrated ? 148 : 160) : 100;
+    narrow ? (integrated ? 148 : 160) : 108;
 
 /// Space the bar takes at the bottom of the window (dock + margin).
 double playerBarExtent(double windowWidth) =>

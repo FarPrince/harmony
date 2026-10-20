@@ -999,7 +999,14 @@ class PlayerBar extends StatelessWidget {
                                     ),
                             ),
                           ),
-                          SizedBox(width: centerW, child: controls),
+                          // The extra room goes above the buttons: the seek row below already has air around its bubbles.
+                          SizedBox(
+                            width: centerW,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: controls,
+                            ),
+                          ),
                           Expanded(
                             child: Align(
                               alignment: Alignment.centerRight,
