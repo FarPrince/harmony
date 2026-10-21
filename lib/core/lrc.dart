@@ -43,18 +43,6 @@ class LrcTags {
       f?.closeSync();
     }
   }
-
-  static Future<LrcTags?> read(String path) async {
-    RandomAccessFile? f;
-    try {
-      f = await File(path).open();
-      return parse(utf8.decode(await f.read(2048), allowMalformed: true));
-    } catch (_) {
-      return null;
-    } finally {
-      await f?.close();
-    }
-  }
 }
 
 class LyricLine {

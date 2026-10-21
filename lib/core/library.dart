@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
@@ -376,40 +377,75 @@ class Library extends ChangeNotifier {
 
   /// Indexes every .lrc/.txt under the library folders and extra lyrics folders by the titles their names and
   /// headers could hold, and takes note of each folder's audio files on the way.
+  ///
+  /// On a background isolate, with blocking reads: awaiting each .lrc header from here took 4–5 s for ~800 files (three
+  /// round trips to the I/O thread per file, between frames).
   Future<void> indexLyrics() async {
-    final idx = <String, List<LyricsCandidate>>{};
-    final dirs = <String, LyricsFolder>{};
-    final seen = <String>{};
-    _lrcTags.clear();
-    for (final root in {...folders, ...lyricsFolders}) {
-      try {
-        await for (final e in Directory(
-          root,
-        ).list(recursive: true, followLinks: false).handleError((_) {})) {
-          if (e is! File || !seen.add(e.path)) continue;
-          final ext = p.extension(e.path).toLowerCase();
-          final lyric = _lyricExts.contains(ext);
-          if (!lyric && !supportedFileExtensions.contains(ext)) continue;
-          final dir = p.dirname(e.path);
-          final folder = dirs[dir] ??= LyricsFolder(_modified(dir) ?? 0);
-          if (!lyric) {
-            folder.addAudio(e.path);
-            continue;
-          }
-          final c = LyricsCandidate(
-            e.path,
-            ext == '.lrc' ? _lrcTags[e.path] = await LrcTags.read(e.path) : null,
-          );
-          folder.addLyrics(c);
-          for (final k in c.keys) {
-            (idx[k] ??= []).add(c);
-          }
-        }
-      } catch (_) {}
-    }
+    final run = ++_lyricsRun;
+    final roots = [
+      ...{...folders, ...lyricsFolders},
+    ];
+    final (idx, dirs, tags) = IoPool.inline
+        ? _buildLyricsIndex(roots)
+        : await Isolate.run(() => _buildLyricsIndex(roots));
+    if (run != _lyricsRun) return; // a newer index was started meanwhile
+    _lrcTags
+      ..clear()
+      ..addAll(tags);
     _lyricsIndex = idx;
     _lyricsFolders = dirs;
     notifyListeners();
+  }
+
+  int _lyricsRun = 0;
+
+  static (
+    Map<String, List<LyricsCandidate>>,
+    Map<String, LyricsFolder>,
+    Map<String, LrcTags?>,
+  )
+  _buildLyricsIndex(List<String> roots) {
+    final idx = <String, List<LyricsCandidate>>{};
+    final dirs = <String, LyricsFolder>{};
+    final tags = <String, LrcTags?>{};
+    final seen = <String>{};
+    for (final root in roots) {
+      for (final e in _listTolerant(Directory(root))) {
+        if (e is! File || !seen.add(e.path)) continue;
+        final ext = p.extension(e.path).toLowerCase();
+        final lyric = _lyricExts.contains(ext);
+        if (!lyric && !supportedFileExtensions.contains(ext)) continue;
+        final dir = p.dirname(e.path);
+        final folder = dirs[dir] ??= LyricsFolder(_modified(dir) ?? 0);
+        if (!lyric) {
+          folder.addAudio(e.path);
+          continue;
+        }
+        final c = LyricsCandidate(
+          e.path,
+          ext == '.lrc' ? tags[e.path] = LrcTags.readSync(e.path) : null,
+        );
+        folder.addLyrics(c);
+        for (final k in c.keys) {
+          (idx[k] ??= []).add(c);
+        }
+      }
+    }
+    return (idx, dirs, tags);
+  }
+
+  /// Everything under [d]; a folder that cannot be read is skipped instead of ending the listing.
+  static Iterable<FileSystemEntity> _listTolerant(Directory d) sync* {
+    List<FileSystemEntity> here;
+    try {
+      here = d.listSync(followLinks: false);
+    } catch (_) {
+      return;
+    }
+    for (final e in here) {
+      yield e;
+      if (e is Directory) yield* _listTolerant(e);
+    }
   }
 
   /// [dir] as it is now: the indexed snapshot while the folder is unchanged, else listed again.
