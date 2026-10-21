@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.6}
+%{!?harmony_version:%global harmony_version 1.1.7}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,10 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Thu Oct 22 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.7-1
+- Fixed a hang: the UI thread spun at 100% while Now playing was open
+- Lyrics and Queue fade at the same height; Clear queue floats over the queue
+
 * Wed Oct 21 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.6-1
 - The cover, title and artist glide smoothly into and out of Now playing: the cover no longer flashes grey mid-flight and the text no longer wobbles
 
