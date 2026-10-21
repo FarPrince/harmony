@@ -14,6 +14,7 @@ import 'core/storage.dart';
 import 'ui/app_state.dart';
 import 'ui/expressive.dart';
 import 'ui/shell.dart';
+import 'ui/ui_font.dart';
 import 'ui/warmup.dart';
 
 Future<void> main() async {
@@ -28,8 +29,10 @@ Future<void> main() async {
   final accent = DesktopAccent();
   accent.start();
   MediaKit.ensureInitialized();
-  warmUpFirstScreenFonts();
   await loaded;
+  // from the settings: before the theme and the fonts are first asked for
+  loadUiFontFamily(lib);
+  warmUpFirstScreenFonts();
   final player = PlayerController(lib);
   app = AppState(store, lib, player)..desktopAccent = accent;
 
@@ -91,6 +94,7 @@ Future<void> main() async {
   runApp(const HarmonyApp());
   WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
     scheduleFontWarmUp(); // the weights the first screen did not need, so Now playing never meets a new one
+    refreshUiFontFamily(lib); // for the next start
   });
   // "Refresh on app launch" (Settings → Library): pick up new and deleted files
   if (lib.folders.isNotEmpty && lib.cfgGet<bool>('refreshOnStart', true))

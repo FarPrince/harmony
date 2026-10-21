@@ -5,6 +5,8 @@ import 'package:flutter/material.dart' show Typography;
 import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'ui_font.dart';
+
 /// The first time the engine lays out text in a font weight (or family) it asks fontconfig, which sorts every installed
 /// font, once for Material's family and once for each of its fallbacks: about 50 ms per weight on a desktop with ~800
 /// fonts, on the UI thread. Doing that while Now playing opens put a visible hitch into the animation, so every weight the
@@ -15,7 +17,11 @@ import 'package:flutter/scheduler.dart';
 /// request than the engine's default family.
 TextStyle _weight(FontWeight w) =>
     Typography.material2021(platform: defaultTargetPlatform).black.bodyMedium!
-        .copyWith(fontWeight: w);
+        .copyWith(
+          fontWeight: w,
+          fontFamily: uiFontFamily,
+          fontFamilyFallback: uiFontFallback,
+        );
 
 /// What the first screen lays out anyway: resolving it early only moves the cost to where the UI thread would wait.
 void warmUpFirstScreenFonts() {

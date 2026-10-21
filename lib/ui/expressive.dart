@@ -6,6 +6,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'ui_font.dart';
+
 export '../core/palette.dart' show expressiveScheme;
 
 // ───────────── shapes ─────────────
@@ -100,6 +102,8 @@ ThemeData expressiveTheme(ColorScheme cs) {
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: cs,
+    fontFamily: uiFontFamily,
+    fontFamilyFallback: uiFontFallback,
     visualDensity: VisualDensity.standard,
   );
   final text = emphasizedText(base.textTheme);
