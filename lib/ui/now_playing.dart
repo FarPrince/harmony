@@ -11,6 +11,7 @@ import '../core/backend.dart';
 import '../core/i18n.dart';
 import '../core/lrc.dart';
 import '../core/models.dart';
+import '../core/player.dart' show PlayerController;
 import 'app_state.dart';
 import 'audio_info.dart';
 import 'expressive.dart';
@@ -76,35 +77,18 @@ class NowPlaying extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                // Both tabs get the same box (so their edge fades line up); "Clear queue" floats over the queue's corner.
+                // Both tabs get the same box, so their edge fades and the current line / playing row line up.
                 Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: AnimatedSwitcher(
-                          key: const ValueKey('np-pane'),
-                          duration: const Duration(milliseconds: 350),
-                          switchInCurve: Curves.easeOut,
-                          child: app.npTab == 'lyrics'
-                              ? LyricsPane(
-                                  key: ValueKey('lyrics-${t.path}'),
-                                  track: t,
-                                )
-                              : const QueuePane(key: ValueKey('queue')),
-                        ),
-                      ),
-                      Positioned(
-                        top: 0,
-                        right: 8,
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 350),
-                          switchInCurve: Curves.easeOut,
-                          child: app.npTab == 'queue' && p.q.items.isNotEmpty
-                              ? _ClearQueueButton(onPressed: p.clearQueue)
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
-                    ],
+                  child: AnimatedSwitcher(
+                    key: const ValueKey('np-pane'),
+                    duration: const Duration(milliseconds: 350),
+                    switchInCurve: Curves.easeOut,
+                    child: app.npTab == 'lyrics'
+                        ? LyricsPane(
+                            key: ValueKey('lyrics-${t.path}'),
+                            track: t,
+                          )
+                        : const QueuePane(key: ValueKey('queue')),
                   ),
                 ),
               ],
@@ -147,30 +131,6 @@ class NowPlaying extends StatelessWidget {
           },
         );
       },
-    );
-  }
-}
-
-/// "Clear queue" on a frosted pill, so it stays readable over the rows scrolling underneath.
-class _ClearQueueButton extends StatelessWidget {
-  const _ClearQueueButton({required this.onPressed});
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: cs.surface.withValues(alpha: .45)),
-          child: TextButton(
-            onPressed: onPressed,
-            child: Text(tr('np.clearQueue')),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1199,12 +1159,15 @@ class EdgeFade extends StatelessWidget {
   const EdgeFade({
     super.key,
     required this.child,
-    this.fraction = .14,
+    this.fraction = .22,
     this.extent,
   });
   final Widget child;
   final double fraction;
   final double? extent;
+
+  static final _ease = [for (var i = 0; i <= 8; i++) _smoothstep(i / 8)];
+  static double _smoothstep(double t) => t * t * (3 - 2 * t);
 
   @override
   Widget build(BuildContext context) => ShaderMask(
@@ -1213,23 +1176,27 @@ class EdgeFade extends StatelessWidget {
       final f = extent == null || r.height <= 0
           ? fraction
           : (extent! / r.height).clamp(0.0, .5);
+      // eased (smoothstep), so the lines thin out gradually instead of at a steady rate that stops with an edge
       return LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: const [
-          Color(0x00FFFFFF),
-          Color(0xFFFFFFFF),
-          Color(0xFFFFFFFF),
-          Color(0x00FFFFFF),
+        colors: [
+          for (final a in _ease) Color.fromRGBO(255, 255, 255, a),
+          for (final a in _ease.reversed) Color.fromRGBO(255, 255, 255, a),
         ],
-        stops: [0, f, 1 - f, 1],
+        stops: [
+          for (var i = 0; i < _ease.length; i++) f * i / (_ease.length - 1),
+          for (var i = _ease.length - 1; i >= 0; i--)
+            1 - f * i / (_ease.length - 1),
+        ],
       ).createShader(r);
     },
     child: child,
   );
 }
 
-/// The queue keeps the playing track at the top: it scrolls whenever the position in the queue changes.
+/// The queue keeps the playing track where the lyrics keep the current line (see [_LyricsPaneState._targetOffset]): it
+/// scrolls whenever the position in the queue changes.
 class QueuePane extends StatefulWidget {
   const QueuePane({super.key});
   @override
@@ -1239,13 +1206,27 @@ class QueuePane extends StatefulWidget {
 class _QueuePaneState extends State<QueuePane> {
   static const rowExtent = 72.0;
 
-  /// Height of the fade at each end; the list is padded by as much, so the playing row sits just below the top fade.
-  static const fade = 32.0;
-  // Starts at the playing row, so the first frame lays out the rows on screen and not the top of the queue as well.
-  late final scroll = ScrollController(
-    initialScrollOffset: math.max(0, app.player.q.pos) * rowExtent,
-  );
+  /// Made at the first layout, so it starts at the playing row: the first frame lays out the rows on screen and not the
+  /// top of the queue as well.
+  ScrollController? _scroll;
+  ScrollController get scroll => _scroll!;
+  double _viewportH = 0;
   int _lastPos = -1;
+
+  /// Padding above and below the rows, as the lyrics have.
+  double get _pad => _viewportH * .25;
+
+  /// The offset that puts row [i]'s middle at 40% of the pane, like the current lyric, within the list's ends.
+  double _offsetFor(int i) {
+    final max = math.max(
+      0.0,
+      2 * _pad + app.player.q.items.length * rowExtent - _viewportH,
+    );
+    return (_pad + i * rowExtent + rowExtent / 2 - _viewportH * .4).clamp(
+      0.0,
+      max,
+    );
+  }
 
   @override
   void initState() {
@@ -1259,7 +1240,7 @@ class _QueuePaneState extends State<QueuePane> {
   @override
   void dispose() {
     app.player.removeListener(_maybeScroll);
-    scroll.dispose();
+    _scroll?.dispose();
     super.dispose();
   }
 
@@ -1269,11 +1250,11 @@ class _QueuePaneState extends State<QueuePane> {
 
   void _scrollToCurrent({bool jump = false}) {
     _lastPos = app.player.q.pos;
-    if (!mounted || !scroll.hasClients || _lastPos < 0) return;
-    final target = (_lastPos * rowExtent).clamp(
-      0.0,
-      scroll.position.maxScrollExtent,
-    );
+    if (!mounted || _scroll == null || !scroll.hasClients || _lastPos < 0) {
+      return;
+    }
+    final target = _offsetFor(_lastPos)
+        .clamp(0.0, scroll.position.maxScrollExtent);
     if (jump) {
       scroll.jumpTo(target);
     } else {
@@ -1308,104 +1289,210 @@ class _QueuePaneState extends State<QueuePane> {
     )..layout();
     final numWidth = measure.width.ceilToDouble() + 1;
     measure.dispose();
-    return EdgeFade(
-      extent: fade,
-      child: ReorderableListView.builder(
-        scrollController: scroll,
-        padding: const EdgeInsets.symmetric(vertical: fade),
-        itemExtent: rowExtent,
-        buildDefaultDragHandles: false,
-        itemCount: p.q.items.length,
-        onReorderItem: p.move,
-        itemBuilder: (c, i) {
-          final t = p.q.items[i];
-          final cur = i == p.q.pos;
-          final fg = cur ? cs.onSecondaryContainer : cs.onSurface;
-          final dim = cur
-              ? cs.onSecondaryContainer.withValues(alpha: .75)
-              : cs.onSurfaceVariant;
-          // A lean row (no ListTile / IconButton): a queue of hundreds is built in one go when the tab opens.
-          return Padding(
-            key: ValueKey('${t.path}#$i'),
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Material(
-              color: cur ? cs.secondaryContainer : Colors.transparent,
-              shape: Shapes.rect(Shapes.lgPlus),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => p.playIndex(i),
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 4),
-                  child: Row(
-                    children: [
-                      ReorderableDragStartListener(
-                        index: i,
-                        child: Icon(Icons.drag_indicator, size: 18, color: dim),
-                      ),
-                      const SizedBox(width: 6),
-                      SizedBox(
-                        width: numWidth,
-                        child: Text(
-                          '${i + 1}',
-                          textAlign: TextAlign.end,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.visible,
-                          style: numStyle.copyWith(
-                            color: dim,
-                            fontWeight: cur ? FontWeight.w600 : null,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      CoverArt(t, size: 44, radius: Shapes.md),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: fg,
-                              ),
-                            ),
-                            Text(
-                              t.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, color: dim),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        fmtTime(t.duration),
-                        style: TextStyle(fontSize: 12, color: dim),
-                      ),
-                      Tooltip(
-                        message: tr('common.delete'),
-                        child: InkResponse(
-                          radius: 18,
-                          onTap: () => p.removeAt(i),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Icon(Icons.close, size: 18, color: dim),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final h = box.maxHeight;
+        if (h != _viewportH) {
+          final resized = _scroll != null;
+          _viewportH = h;
+          _scroll ??= ScrollController(
+            initialScrollOffset: _offsetFor(math.max(0, p.q.pos)),
+          );
+          if (resized) {
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _scrollToCurrent(jump: true),
+            );
+          }
+        }
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: _FadeUnder(
+                width: _ClearQueue.widthIn(context),
+                child: EdgeFade(
+                  child: _list(context, p, cs, numStyle, numWidth),
                 ),
               ),
             ),
-          );
-        },
-      ),
+            Positioned(
+              top: 0,
+              right: _ClearQueue.right,
+              child: _ClearQueue(onPressed: p.clearQueue),
+            ),
+          ],
+        );
+      },
     );
   }
+
+  Widget _list(
+    BuildContext context,
+    PlayerController p,
+    ColorScheme cs,
+    TextStyle numStyle,
+    double numWidth,
+  ) => ReorderableListView.builder(
+    scrollController: scroll,
+    padding: EdgeInsets.symmetric(vertical: _pad),
+    itemExtent: rowExtent,
+    buildDefaultDragHandles: false,
+    itemCount: p.q.items.length,
+    onReorderItem: p.move,
+    itemBuilder: (c, i) {
+      final t = p.q.items[i];
+      final cur = i == p.q.pos;
+      final fg = cur ? cs.onSecondaryContainer : cs.onSurface;
+      final dim = cur
+          ? cs.onSecondaryContainer.withValues(alpha: .75)
+          : cs.onSurfaceVariant;
+      // A lean row (no ListTile / IconButton): a queue of hundreds is built in one go when the tab opens.
+      return Padding(
+        key: ValueKey('${t.path}#$i'),
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Material(
+          color: cur ? cs.secondaryContainer : Colors.transparent,
+          shape: Shapes.rect(Shapes.lgPlus),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => p.playIndex(i),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 4),
+              child: Row(
+                children: [
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: Icon(Icons.drag_indicator, size: 18, color: dim),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: numWidth,
+                    child: Text(
+                      '${i + 1}',
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: numStyle.copyWith(
+                        color: dim,
+                        fontWeight: cur ? FontWeight.w600 : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  CoverArt(t, size: 44, radius: Shapes.md),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
+                        ),
+                        Text(
+                          t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: dim),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    fmtTime(t.duration),
+                    style: TextStyle(fontSize: 12, color: dim),
+                  ),
+                  Tooltip(
+                    message: tr('common.delete'),
+                    child: InkResponse(
+                      radius: 18,
+                      onTap: () => p.removeAt(i),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Icon(Icons.close, size: 18, color: dim),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// "Clear queue" over the top-right corner of the queue: no background of its own; the rows fade out under it.
+class _ClearQueue extends StatelessWidget {
+  const _ClearQueue({required this.onPressed});
+  final VoidCallback onPressed;
+
+  static const right = 8.0, height = 40.0;
+
+  /// The button's width: a TextButton's label plus its 12 px each side.
+  static double widthIn(BuildContext context) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: tr('np.clearQueue'),
+        style: Theme.of(context).textTheme.labelLarge,
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final w = tp.width + 24;
+    tp.dispose();
+    return w;
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: TextButton(onPressed: onPressed, child: Text(tr('np.clearQueue'))),
+  );
+}
+
+/// Fades [child] out in a soft oval centered under the [_ClearQueue] button (as gradually as the edges), so the button
+/// stays readable over the rows without a background.
+class _FadeUnder extends StatelessWidget {
+  const _FadeUnder({required this.width, required this.child});
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (r) {
+      final c = Offset(
+        r.width - _ClearQueue.right - width / 2,
+        _ClearQueue.height / 2,
+      );
+      // an oval: the button's half-height plus room to fade, stretched to its width
+      final ry = _ClearQueue.height / 2 + 36, rx = width / 2 + 48;
+      final m = Matrix4.identity()
+        ..translateByDouble(c.dx, c.dy, 0, 1)
+        ..scaleByDouble(rx / ry, 1, 1, 1)
+        ..translateByDouble(-c.dx, -c.dy, 0, 1);
+      final ease = EdgeFade._ease;
+      return ui.Gradient.radial(
+        c,
+        ry,
+        [for (final a in ease) Color.fromRGBO(255, 255, 255, a)],
+        [
+          for (var i = 0; i < ease.length; i++)
+            .35 + .65 * i / (ease.length - 1),
+        ],
+        TileMode.clamp,
+        m.storage,
+      );
+    },
+    child: child,
+  );
 }
