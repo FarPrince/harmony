@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart' show Typography;
 import 'package:flutter/painting.dart';
@@ -32,13 +34,18 @@ final _later = [
   const TextStyle(fontFamily: 'monospace'), // lyrics editor, shortcut list
 ];
 
-/// After the first frame: one font per idle task. Idle tasks wait while an animation runs, so this never lands in one.
+/// After the first frame: one font per quiet moment (no animation running), so this never lands in one.
+///
+/// Not `scheduleTask(…, Priority.idle)`: while a task waits for animations to end, the scheduler re-posts itself with
+/// `Timer.run` on every event-loop turn, so an animation that never stops (Now playing) pinned the UI thread at 100%.
 void scheduleFontWarmUp() {
-  for (var i = 0; i < _later.length; i++) {
-    SchedulerBinding.instance.scheduleTask(() {
-      if (_later.isNotEmpty) _layout(_later.removeAt(0));
-    }, Priority.idle);
-  }
+  Timer.periodic(const Duration(milliseconds: 250), (t) {
+    if (_later.isEmpty) {
+      t.cancel();
+    } else if (SchedulerBinding.instance.transientCallbackCount == 0) {
+      _layout(_later.removeAt(0));
+    }
+  });
 }
 
 /// Resolves whatever is still left, right now (before an animation that must not stall).
