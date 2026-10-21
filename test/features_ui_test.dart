@@ -1048,11 +1048,38 @@ void main() {
       app.openNowPlaying('lyrics');
       await tester.pump(const Duration(milliseconds: 600));
       final seg = tester.getCenter(find.byType(ConnectedButtonGroup<String>));
-      final pane = tester.getCenter(find.byType(AnimatedSwitcher).last);
+      final pane = tester.getCenter(find.byKey(const ValueKey('np-pane')));
       expect(seg.dx, closeTo(pane.dx, 2));
       expect(find.text('Edit lyrics'), findsNothing);
       await settle(tester);
     });
+
+    testWidgets(
+      'Lyrics and Queue get the same pane; Clear queue floats over it',
+      (tester) async {
+        final h = await boot(tester);
+        await h.player.playList(h.lib.tracks, 0);
+        app.openNowPlaying('lyrics');
+        await tester.pump(const Duration(milliseconds: 600));
+        final pane = find.byKey(const ValueKey('np-pane'));
+        final lyrics = tester.getRect(pane);
+        expect(find.text('Clear queue'), findsNothing);
+        app.setNpTab('queue');
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(tester.getRect(pane), lyrics);
+        final clear = find.text('Clear queue');
+        expect(clear, findsOneWidget);
+        expect(lyrics.contains(tester.getCenter(clear)), isTrue);
+        await tester.tap(clear);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(
+          h.player.q.items,
+          hasLength(1),
+          reason: 'the playing track stays',
+        );
+        await settle(tester);
+      },
+    );
 
     testWidgets('Ctrl+←/→ goes back and forward between pages', (tester) async {
       await boot(tester);

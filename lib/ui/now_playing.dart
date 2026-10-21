@@ -75,25 +75,36 @@ class NowPlaying extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (app.npTab == 'queue')
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: p.clearQueue,
-                      child: Text(tr('np.clearQueue')),
-                    ),
-                  ),
                 const SizedBox(height: 8),
+                // Both tabs get the same box (so their edge fades line up); "Clear queue" floats over the queue's corner.
                 Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 350),
-                    switchInCurve: Curves.easeOut,
-                    child: app.npTab == 'lyrics'
-                        ? LyricsPane(
-                            key: ValueKey('lyrics-${t.path}'),
-                            track: t,
-                          )
-                        : const QueuePane(key: ValueKey('queue')),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: AnimatedSwitcher(
+                          key: const ValueKey('np-pane'),
+                          duration: const Duration(milliseconds: 350),
+                          switchInCurve: Curves.easeOut,
+                          child: app.npTab == 'lyrics'
+                              ? LyricsPane(
+                                  key: ValueKey('lyrics-${t.path}'),
+                                  track: t,
+                                )
+                              : const QueuePane(key: ValueKey('queue')),
+                        ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        right: 8,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 350),
+                          switchInCurve: Curves.easeOut,
+                          child: app.npTab == 'queue' && p.q.items.isNotEmpty
+                              ? _ClearQueueButton(onPressed: p.clearQueue)
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -136,6 +147,30 @@ class NowPlaying extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// "Clear queue" on a frosted pill, so it stays readable over the rows scrolling underneath.
+class _ClearQueueButton extends StatelessWidget {
+  const _ClearQueueButton({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: cs.surface.withValues(alpha: .45)),
+          child: TextButton(
+            onPressed: onPressed,
+            child: Text(tr('np.clearQueue')),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1161,7 +1196,12 @@ class _QuietScrollbarState extends State<QuietScrollbar> {
 
 /// Fades [child] out toward its top and bottom edges: over [fraction] of its height, or over [extent] pixels when given.
 class EdgeFade extends StatelessWidget {
-  const EdgeFade({super.key, required this.child, this.fraction = .14, this.extent});
+  const EdgeFade({
+    super.key,
+    required this.child,
+    this.fraction = .14,
+    this.extent,
+  });
   final Widget child;
   final double fraction;
   final double? extent;
