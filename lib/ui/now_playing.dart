@@ -399,16 +399,42 @@ class FrostyBackground extends StatefulWidget {
   State<FrostyBackground> createState() => _FrostyBackgroundState();
 }
 
-class _FrostyBackgroundState extends State<FrostyBackground>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController ctl = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 50),
-  )..repeat();
+class _FrostyBackgroundState extends State<FrostyBackground> {
+  /// Where the drift is, 0..2π over 50 s. It moves on every other step of [slowClock] (15 fps), in the same frames as
+  /// the seek wave: the layers move about a pixel a step under a heavy blur, so it looks the same, and each step redraws
+  /// the whole window (every frame, it kept the GPU busy for as long as Now playing was open, paused or not).
+  final _t = ValueNotifier<double>(0);
+  final _clock = Stopwatch();
+  bool _running = false;
+  static const _cycle = 50.0;
+
+  void _step() {
+    if (slowClock.tick.isOdd) return;
+    _t.value = _clock.elapsedMicroseconds / 1e6 / _cycle * 2 * math.pi;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // still while covered or when the system asks for less motion
+    final run =
+        TickerMode.valuesOf(context).enabled &&
+        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    if (run && !_running) {
+      _running = true;
+      _clock.start();
+      slowClock.addListener(_step);
+    } else if (!run && _running) {
+      _running = false;
+      _clock.stop();
+      slowClock.removeListener(_step);
+    }
+  }
 
   @override
   void dispose() {
-    ctl.dispose();
+    if (_running) slowClock.removeListener(_step);
+    _t.dispose();
     super.dispose();
   }
 
@@ -421,7 +447,6 @@ class _FrostyBackgroundState extends State<FrostyBackground>
 
   @override
   Widget build(BuildContext context) {
-    final img = BlurredFile(widget.cover, width: 480, sigma: 9);
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return LayoutBuilder(
       builder: (context, box) {
@@ -432,19 +457,24 @@ class _FrostyBackgroundState extends State<FrostyBackground>
           double dy,
           double rot,
           double opacity,
-        ) => Opacity(
-          opacity: opacity,
-          child: Transform(
-            alignment: Alignment.center,
-            transform:
-                Matrix4.translationValues(
-                  dx * box.maxWidth,
-                  dy * box.maxHeight,
-                  0,
-                ) *
-                Matrix4.rotationZ(rot) *
-                Matrix4.diagonal3Values(scale, scale, 1),
-            child: SizedBox.expand(child: img),
+        ) => Transform(
+          alignment: Alignment.center,
+          transform:
+              Matrix4.translationValues(
+                dx * box.maxWidth,
+                dy * box.maxHeight,
+                0,
+              ) *
+              Matrix4.rotationZ(rot) *
+              Matrix4.diagonal3Values(scale, scale, 1),
+          // the image drawn see-through itself: an Opacity here was one more full-window layer every frame
+          child: SizedBox.expand(
+            child: BlurredFile(
+              widget.cover,
+              width: 480,
+              sigma: 9,
+              opacity: opacity,
+            ),
           ),
         );
         Widget stack(double t) => Stack(
@@ -483,9 +513,9 @@ class _FrostyBackgroundState extends State<FrostyBackground>
         );
         Widget body = reduce
             ? stack(0)
-            : AnimatedBuilder(
-                animation: ctl,
-                builder: (c, _) => stack(ctl.value * 2 * math.pi),
+            : ValueListenableBuilder<double>(
+                valueListenable: _t,
+                builder: (c, t, _) => stack(t),
               );
         if (!widget.palette)
           body = ColorFiltered(colorFilter: _grey, child: body);
@@ -589,10 +619,19 @@ Future<ui.Image?> _blur(File f, int width, double sigma) async {
 
 /// Shows [file] blurred; fades in once ready. Draws nothing while loading or if the file can't be read.
 class BlurredFile extends StatefulWidget {
-  const BlurredFile(this.file, {super.key, this.width = 640, this.sigma = 12});
+  const BlurredFile(
+    this.file, {
+    super.key,
+    this.width = 640,
+    this.sigma = 12,
+    this.opacity = 1,
+  });
   final File file;
   final int width;
   final double sigma;
+
+  /// Applied when the image is drawn (no layer of its own).
+  final double opacity;
   @override
   State<BlurredFile> createState() => _BlurredFileState();
 }
@@ -617,6 +656,9 @@ class _BlurredFileState extends State<BlurredFile> {
                 image: img,
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.medium,
+                opacity: widget.opacity == 1
+                    ? null
+                    : AlwaysStoppedAnimation(widget.opacity),
               ),
       );
     },

@@ -1,5 +1,6 @@
 // Material 3 Expressive for Harmony: spring motion, the shape scale, emphasized type, the component themes and the
 // signature components (connected button group, morphing play button, wavy seek bar, segmented lists, loading shape).
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -423,6 +424,38 @@ class _PlayPauseButtonState extends State<PlayPauseButton> {
   }
 }
 
+// ───────────── slow clock ─────────────
+
+/// One 30 fps timer for the slow, endless animations (the travelling seek wave, the drifting Now playing background).
+/// They move under a pixel a step, so this looks the same as every frame; each step redraws the whole window, and at
+/// the display's rate they kept the GPU busy for as long as a song played or Now playing was open. Sharing one timer
+/// puts their steps into the same frames. Runs only while something listens; [tick] counts the steps.
+class SlowClock extends ChangeNotifier {
+  static const step = Duration(milliseconds: 33);
+  Timer? _timer;
+  int tick = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(step, (_) {
+      tick++;
+      notifyListeners();
+    });
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+}
+
+final slowClock = SlowClock();
+
 // ───────────── wavy seek bar ─────────────
 
 /// Tests set this so the seek wave does not travel (a running ticker keeps `pumpAndSettle` from ever finishing).
@@ -458,7 +491,21 @@ class _WavySliderState extends State<WavySlider>
   double? _dragValue;
 
   bool _reduce = false; // the system asks for less motion
+  bool _shown = true; // TickerMode: false while covered (behind Now playing)
   bool get _still => debugStaticWave || _reduce;
+
+  /// The travelling wave moves with [slowClock], not every frame; the ticker only runs the short ease in/out and press
+  /// animations.
+  bool _travelling = false;
+  final _travelClock = Stopwatch();
+  int _travelLast = 0;
+
+  void _travelStep() {
+    final now = _travelClock.elapsedMicroseconds;
+    phase += (now - _travelLast) / 1e6 * _speed;
+    _travelLast = now;
+    _repaint.poke();
+  }
 
   /// The wave is shown while the track plays; it travels unless motion is reduced.
   bool get _waving => widget.playing && !_dragging && widget.onChanged != null;
@@ -468,6 +515,7 @@ class _WavySliderState extends State<WavySlider>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _shown = TickerMode.valuesOf(context).enabled;
     _kick();
   }
 
@@ -487,9 +535,21 @@ class _WavySliderState extends State<WavySlider>
   void _kick() {
     final settled =
         amp == (_waving ? 1.0 : 0.0) && press == (_dragging ? 1.0 : 0.0);
-    if (!_ticker.isActive && (_travel || !settled)) {
+    if (!_ticker.isActive && !settled) {
       _last = Duration.zero;
       _ticker.start();
+    }
+    final travel = _travel && _shown;
+    if (travel && !_travelling) {
+      _travelling = true;
+      _travelLast = 0;
+      _travelClock
+        ..reset()
+        ..start();
+      slowClock.addListener(_travelStep);
+    } else if (!travel && _travelling) {
+      _travelling = false;
+      slowClock.removeListener(_travelStep);
     }
   }
 
@@ -502,15 +562,15 @@ class _WavySliderState extends State<WavySlider>
     final k = 1 - math.exp(-dt / .09);
     amp += (ampTarget - amp) * k;
     press += (pressTarget - press) * k;
-    if (_travel) phase += dt * _speed;
     if ((amp - ampTarget).abs() < .003) amp = ampTarget;
     if ((press - pressTarget).abs() < .003) press = pressTarget;
     _repaint.poke();
-    if (!_travel && amp == ampTarget && press == pressTarget) _ticker.stop();
+    if (amp == ampTarget && press == pressTarget) _ticker.stop();
   }
 
   @override
   void dispose() {
+    if (_travelling) slowClock.removeListener(_travelStep);
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();
