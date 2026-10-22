@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/cupertino.dart' show CupertinoTheme, CupertinoThemeData;
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
@@ -1052,6 +1051,37 @@ class SeekBar extends StatefulWidget {
 
 class _SeekBarState extends State<SeekBar> {
   double? _drag;
+
+  /// The position as last shown. mpv reports it many times a second, and each report redrew the whole window: the row
+  /// is rebuilt when the shown second changes, the position jumps (a seek) or playback stops; the bar keeps moving in
+  /// between on the wave's own steps (WavySlider.advance).
+  Duration _shown = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    app.player.position.addListener(_onPosition);
+    app.player.duration.addListener(_rebuild);
+    _shown = app.player.position.value;
+  }
+
+  @override
+  void dispose() {
+    app.player.position.removeListener(_onPosition);
+    app.player.duration.removeListener(_rebuild);
+    super.dispose();
+  }
+
+  void _rebuild() => setState(() => _shown = app.player.position.value);
+
+  void _onPosition() {
+    final pos = app.player.position.value;
+    final jumped = (pos - _shown).abs() > const Duration(milliseconds: 1500);
+    if (!widget.playing || jumped || pos.inSeconds != _shown.inSeconds) {
+      _rebuild();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -1061,50 +1091,38 @@ class _SeekBarState extends State<SeekBar> {
       color: cs.onSurfaceVariant,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    return ValueListenableBuilder2(p.position, p.duration, (pos, dur) {
-      final total = dur.inMilliseconds.toDouble();
-      final cur =
-          _drag ??
-          (total > 0 ? pos.inMilliseconds.clamp(0, total).toDouble() : 0.0);
-      return Row(
-        children: [
-          Bubble(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            child: Text(fmtTime(cur / 1000), style: style),
+    final pos = _shown, dur = p.duration.value;
+    final total = dur.inMilliseconds.toDouble();
+    final cur =
+        _drag ??
+        (total > 0 ? pos.inMilliseconds.clamp(0, total).toDouble() : 0.0);
+    return Row(
+      children: [
+        Bubble(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          child: Text(fmtTime(cur / 1000), style: style),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: WavySlider(
+            key: const ValueKey('seek'),
+            value: total > 0 ? cur.clamp(0, total) : 0,
+            max: total > 0 ? total : 1,
+            playing: widget.playing,
+            advance: p.speed * 1000,
+            onChanged: total > 0 ? (v) => setState(() => _drag = v) : null,
+            onChangeEnd: (v) {
+              p.seek(Duration(milliseconds: v.round()));
+              setState(() => _drag = null);
+            },
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: WavySlider(
-              key: const ValueKey('seek'),
-              value: total > 0 ? cur.clamp(0, total) : 0,
-              max: total > 0 ? total : 1,
-              playing: widget.playing,
-              onChanged: total > 0 ? (v) => setState(() => _drag = v) : null,
-              onChangeEnd: (v) {
-                p.seek(Duration(milliseconds: v.round()));
-                setState(() => _drag = null);
-              },
-            ),
-          ),
-          const SizedBox(width: 6),
-          Bubble(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            child: Text(fmtTime(total / 1000), style: style),
-          ),
-        ],
-      );
-    });
+        ),
+        const SizedBox(width: 6),
+        Bubble(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          child: Text(fmtTime(total / 1000), style: style),
+        ),
+      ],
+    );
   }
-}
-
-class ValueListenableBuilder2<A, B> extends StatelessWidget {
-  const ValueListenableBuilder2(this.a, this.b, this.builder, {super.key});
-  final ValueListenable<A> a;
-  final ValueListenable<B> b;
-  final Widget Function(A, B) builder;
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([a, b]),
-    builder: (_, _) => builder(a.value, b.value),
-  );
 }

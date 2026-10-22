@@ -497,11 +497,16 @@ class WavySlider extends StatefulWidget {
     required this.value,
     required this.max,
     required this.playing,
+    this.advance = 0,
     this.onChanged,
     this.onChangeEnd,
   });
   final double value, max;
   final bool playing;
+
+  /// How far [value] moves per second while playing (the position is reported about once a second): the bar keeps
+  /// moving in between on the wave's own steps, without a frame of its own.
+  final double advance;
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
   @override
@@ -525,12 +530,25 @@ class _WavySliderState extends State<WavySlider>
   /// The travelling wave moves with [slowClock], not every frame; the ticker only runs the short ease in/out and press
   /// animations.
   bool _travelling = false;
-  final _travelClock = Stopwatch();
-  int _travelLast = 0;
+  Duration _travelLast = Duration.zero;
+
+  Duration _valueAt = Duration.zero;
+
+  /// [WavySlider.value], moved on by the time since it was reported while the wave travels (at most 2 s worth).
+  double get fraction {
+    final w = widget;
+    if (w.max <= 0) return 0;
+    var v = w.value;
+    if (_travelling && !_dragging && w.advance > 0) {
+      final s = (slowClock.elapsed - _valueAt).inMicroseconds / 1e6;
+      v += w.advance * s.clamp(0.0, 2.0);
+    }
+    return (v / w.max).clamp(0.0, 1.0);
+  }
 
   void _travelStep() {
-    final now = _travelClock.elapsedMicroseconds;
-    phase += (now - _travelLast) / 1e6 * _speed;
+    final now = slowClock.elapsed;
+    phase += (now - _travelLast).inMicroseconds / 1e6 * _speed;
     _travelLast = now;
     _repaint.poke();
   }
@@ -550,12 +568,14 @@ class _WavySliderState extends State<WavySlider>
   @override
   void initState() {
     super.initState();
+    _valueAt = slowClock.elapsed;
     _kick();
   }
 
   @override
   void didUpdateWidget(WavySlider old) {
     super.didUpdateWidget(old);
+    if (old.value != widget.value) _valueAt = slowClock.elapsed;
     _kick();
     _repaint.poke(); // the value moved
   }
@@ -570,10 +590,7 @@ class _WavySliderState extends State<WavySlider>
     final travel = _travel && _shown;
     if (travel && !_travelling) {
       _travelling = true;
-      _travelLast = 0;
-      _travelClock
-        ..reset()
-        ..start();
+      _travelLast = _valueAt = slowClock.elapsed;
       slowClock.addListener(_travelStep);
     } else if (!travel && _travelling) {
       _travelling = false;
@@ -659,9 +676,7 @@ class _WavySliderState extends State<WavySlider>
                     painter: _WavyPainter(
                       state: this,
                       repaint: _repaint,
-                      fraction: widget.max <= 0
-                          ? 0
-                          : (widget.value / widget.max).clamp(0.0, 1.0),
+                      fraction: fraction,
                       active: enabled
                           ? cs.primary
                           : cs.onSurface.withValues(alpha: .38),
@@ -704,7 +719,7 @@ class _WavyPainter extends CustomPainter {
       2.5,
       state.press,
     )!; // handle width narrows while dragging
-    final hx = fraction * (size.width - hw) + hw / 2;
+    final hx = state.fraction * (size.width - hw) + hw / 2;
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
