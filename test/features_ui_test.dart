@@ -1054,6 +1054,37 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('deleting a song from the queue takes its row away at once', (
+      tester,
+    ) async {
+      final tracks = [
+        for (var i = 0; i < 5; i++)
+          fakeTrack('D$i', artist: 'A', album: 'B', no: i),
+      ];
+      final h = await boot(tester, tracks: tracks);
+      await h.player.playList(tracks, 0);
+      app.openNowPlaying('queue');
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final row = find.byKey(const ValueKey('/music/D3.mp3#3'));
+      expect(row, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: row, matching: find.byIcon(Icons.close)),
+      );
+      await tester.pump();
+      expect(h.player.q.items.length, 4);
+      expect(
+        find.descendant(
+          of: find.byType(ReorderableListView),
+          matching: find.text('D3'),
+        ),
+        findsNothing,
+        reason: 'the row is gone in the next frame',
+      );
+      await settle(tester);
+    });
+
     testWidgets(
       'Lyrics and Queue get the same pane; Clear queue floats over it',
       (tester) async {

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, Ticker;
@@ -1231,7 +1232,7 @@ class _QueuePaneState extends State<QueuePane> {
   @override
   void initState() {
     super.initState();
-    app.player.addListener(_maybeScroll);
+    app.player.addListener(_onPlayer);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _scrollToCurrent(jump: true),
     );
@@ -1239,13 +1240,20 @@ class _QueuePaneState extends State<QueuePane> {
 
   @override
   void dispose() {
-    app.player.removeListener(_maybeScroll);
+    app.player.removeListener(_onPlayer);
     _scroll?.dispose();
     super.dispose();
   }
 
-  void _maybeScroll() {
-    if (app.player.q.pos != _lastPos) _scrollToCurrent();
+  /// The queue as last built. The pane is a const widget, so it is not rebuilt with Now playing: it rebuilds itself when
+  /// a song is removed, moved or added, or another one plays (a removed row stayed until something else redrew it).
+  List<Track> _built = const [];
+  int _builtPos = -1;
+
+  void _onPlayer() {
+    final q = app.player.q;
+    if (q.pos != _builtPos || !listEquals(q.items, _built)) setState(() {});
+    if (q.pos != _lastPos) _scrollToCurrent();
   }
 
   void _scrollToCurrent({bool jump = false}) {
@@ -1270,6 +1278,8 @@ class _QueuePaneState extends State<QueuePane> {
   Widget build(BuildContext context) {
     final p = app.player;
     final cs = Theme.of(context).colorScheme;
+    _built = List.of(p.q.items);
+    _builtPos = p.q.pos;
     if (p.q.items.isEmpty) {
       return EmptyState(Icons.queue_music, tr('empty.queue'));
     }
