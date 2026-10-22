@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -827,42 +828,71 @@ void main() {
         await h.player.playList(h.lib.tracks, 0);
         await tester.pump();
 
-        // FrostyBackground directly (the fake tracks have no cover file)
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(body: FrostyBackground(cover: png)),
-          ),
-        );
-        await tester.pump();
-        Matrix4 layerTransform() => tester
-            .widgetList<Transform>(
+        // FrostyBackground directly (the fake tracks have no cover file), on a red cover
+        final red = File('${tmp.path}/red.png');
+        await tester.runAsync(() async {
+          final rec = ui.PictureRecorder();
+          Canvas(rec).drawRect(
+            const Rect.fromLTWH(0, 0, 64, 64),
+            Paint()..color = const Color(0xFFFF0000),
+          );
+          final img = await rec.endRecording().toImage(64, 64);
+          final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+          red.writeAsBytesSync(bytes!.buffer.asUint8List());
+          await loadBlurred(red, width: 480, sigma: 9);
+        });
+        ui.Image scene() => tester
+            .widget<RawImage>(
               find.descendant(
                 of: find.byType(FrostyBackground),
-                matching: find.byType(Transform),
+                matching: find.byType(RawImage),
               ),
             )
-            .first
-            .transform;
-        final t0 = layerTransform().storage.toList();
-        await tester.pump(const Duration(seconds: 7));
-        final t1 = layerTransform().storage.toList();
-        expect(t1, isNot(t0), reason: 'the layers move over time');
+            .image!;
+        Future<(int, int)> centreRedGreen() async {
+          final img = scene();
+          final px = (await tester.runAsync(img.toByteData))!;
+          final i = ((img.height ~/ 2) * img.width + img.width ~/ 2) * 4;
+          return (px.getUint8(i), px.getUint8(i + 1));
+        }
+
+        Future<void> show(Widget bg) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Center(child: SizedBox(width: 400, height: 200, child: bg)),
+            ),
+          );
+          await tester.pump();
+          // the cover fades in over 500 ms of real time
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 600)),
+          );
+          for (var i = 0; i < 4; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        await show(FrostyBackground(cover: red));
+        final s0 = scene();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(
-          find.byType(ColorFiltered),
-          findsNothing,
-          reason: 'palette on = full color',
+          identical(scene(), s0),
+          isFalse,
+          reason: 'the scene is drawn again as it drifts',
         );
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(body: FrostyBackground(cover: png, palette: false)),
-          ),
+        final (r, g) = await centreRedGreen();
+        expect(r, greaterThan(g + 20), reason: 'palette on = full color');
+
+        await show(FrostyBackground(cover: red, palette: false));
+        final (r2, g2) = await centreRedGreen();
+        expect((r2 - g2).abs(), lessThan(6), reason: 'palette off = grey');
+
+        await show(
+          TickerMode(enabled: false, child: FrostyBackground(cover: red)),
         );
-        await tester.pump();
-        expect(
-          find.byType(ColorFiltered),
-          findsOneWidget,
-          reason: 'palette off = desaturated',
-        );
+        final s1 = scene();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(identical(scene(), s1), isTrue, reason: 'still while covered');
         await tester.pumpWidget(const SizedBox());
 
         // modes inside the real Now playing

@@ -400,33 +400,46 @@ class FrostyBackground extends StatefulWidget {
 }
 
 class _FrostyBackgroundState extends State<FrostyBackground> {
-  /// Where the drift is, 0..2π over 50 s. It moves on every other step of [slowClock] (15 fps), in the same frames as
-  /// the seek wave: the layers move about a pixel a step under a heavy blur, so it looks the same, and each step redraws
-  /// the whole window (every frame, it kept the GPU busy for as long as Now playing was open, paused or not).
-  final _t = ValueNotifier<double>(0);
-  final _clock = Stopwatch();
-  bool _running = false;
-  static const _cycle = 50.0;
+  /// The whole scene is drawn into a small image (a quarter of the window's size each way) whenever it moves, and that
+  /// image is what each frame shows, scaled up. There is no detail to lose under the blur, and a frame costs one
+  /// full-window texture instead of two rotated full-window images and a gradient.
+  ui.Image? _scene;
+  ui.Image? _cover;
+  Size _size = Size.zero;
+  double _dpr = 1;
+  bool _running = false, _reduce = false;
+  final _sinceCover = Stopwatch();
+  static const _res = .25, _cycle = 50.0, _fadeIn = 500;
 
+  @override
+  void initState() {
+    super.initState();
+    loadBlurred(widget.cover, width: 480, sigma: 9).then((img) {
+      if (!mounted || img == null) return;
+      _cover = img;
+      _sinceCover.start();
+      _render();
+    });
+  }
+
+  /// Every other step of [slowClock] (12 fps), in the same frames as the seek wave: the layers move about a pixel a step
+  /// under the blur, so it looks the same.
   void _step() {
-    if (slowClock.tick.isOdd) return;
-    _t.value = _clock.elapsedMicroseconds / 1e6 / _cycle * 2 * math.pi;
+    final fading = _sinceCover.elapsedMilliseconds < _fadeIn;
+    if (slowClock.tick.isEven || fading) _render();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // still while covered or when the system asks for less motion
-    final run =
-        TickerMode.valuesOf(context).enabled &&
-        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    _reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final run = TickerMode.valuesOf(context).enabled && !_reduce;
     if (run && !_running) {
       _running = true;
-      _clock.start();
       slowClock.addListener(_step);
     } else if (!run && _running) {
       _running = false;
-      _clock.stop();
       slowClock.removeListener(_step);
     }
   }
@@ -434,7 +447,7 @@ class _FrostyBackgroundState extends State<FrostyBackground> {
   @override
   void dispose() {
     if (_running) slowClock.removeListener(_step);
-    _t.dispose();
+    _scene?.dispose();
     super.dispose();
   }
 
@@ -445,84 +458,97 @@ class _FrostyBackgroundState extends State<FrostyBackground> {
     0, 0, 0, 1, 0,
   ]);
 
-  @override
-  Widget build(BuildContext context) {
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return LayoutBuilder(
-      builder: (context, box) {
-        Widget layer(
-          double t,
-          double scale,
-          double dx,
-          double dy,
-          double rot,
-          double opacity,
-        ) => Transform(
-          alignment: Alignment.center,
-          transform:
-              Matrix4.translationValues(
-                dx * box.maxWidth,
-                dy * box.maxHeight,
-                0,
-              ) *
-              Matrix4.rotationZ(rot) *
-              Matrix4.diagonal3Values(scale, scale, 1),
-          // the image drawn see-through itself: an Opacity here was one more full-window layer every frame
-          child: SizedBox.expand(
-            child: BlurredFile(
-              widget.cover,
-              width: 480,
-              sigma: 9,
-              opacity: opacity,
-            ),
-          ),
+  void _render() {
+    if (!mounted || _size.isEmpty) return;
+    final w = math.max(1, (_size.width * _dpr * _res).round());
+    final h = math.max(1, (_size.height * _dpr * _res).round());
+    final rect = Offset.zero & Size(w.toDouble(), h.toDouble());
+    final t = _reduce
+        ? 0.0
+        : slowClock.elapsed.inMicroseconds / 1e6 / _cycle * 2 * math.pi;
+    final fade = (_sinceCover.elapsedMilliseconds / _fadeIn).clamp(0.0, 1.0);
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec, rect);
+    if (!widget.palette) {
+      c.saveLayer(rect, Paint()..colorFilter = _grey);
+    }
+    c.drawRect(rect, Paint()..color = const Color(0xFF0E0E11));
+    final cover = _cover;
+    if (cover != null) {
+      // as a Transform around the centre: move, turn, grow
+      void layer(double scale, double dx, double dy, double rot, double a) {
+        c.save();
+        c.translate(w / 2 + dx * w, h / 2 + dy * h);
+        c.rotate(rot);
+        c.scale(scale);
+        c.translate(-w / 2, -h / 2);
+        paintImage(
+          canvas: c,
+          rect: rect,
+          image: cover,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          opacity: a * fade,
         );
-        Widget stack(double t) => Stack(
-          fit: StackFit.expand,
-          children: [
-            const ColoredBox(color: Color(0xFF0E0E11)),
-            layer(
-              t,
-              1.8 + .12 * math.sin(t),
-              .06 * math.cos(t),
-              .05 * math.sin(t * .8),
-              .12 * math.sin(t * .5),
-              1,
-            ),
-            layer(
-              t,
-              2.3 + .16 * math.cos(t * .7),
-              -.09 * math.sin(t * .9),
-              .07 * math.cos(t),
-              -.22 * math.cos(t * .6),
-              .55,
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: .28),
-                    Colors.black.withValues(alpha: .58),
-                  ],
-                ),
-              ),
-            ),
+        c.restore();
+      }
+
+      layer(
+        1.8 + .12 * math.sin(t),
+        .06 * math.cos(t),
+        .05 * math.sin(t * .8),
+        .12 * math.sin(t * .5),
+        1,
+      );
+      layer(
+        2.3 + .16 * math.cos(t * .7),
+        -.09 * math.sin(t * .9),
+        .07 * math.cos(t),
+        -.22 * math.cos(t * .6),
+        .55,
+      );
+    }
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.black.withValues(alpha: .28),
+            Colors.black.withValues(alpha: .58),
           ],
-        );
-        Widget body = reduce
-            ? stack(0)
-            : ValueListenableBuilder<double>(
-                valueListenable: _t,
-                builder: (c, t, _) => stack(t),
-              );
-        if (!widget.palette)
-          body = ColorFiltered(colorFilter: _grey, child: body);
-        return ClipRect(child: RepaintBoundary(child: body));
-      },
+        ).createShader(rect),
     );
+    if (!widget.palette) c.restore();
+    final old = _scene;
+    setState(() => _scene = rec.endRecording().toImageSync(w, h));
+    old?.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final size = box.biggest, dpr = MediaQuery.devicePixelRatioOf(context);
+      if (size != _size || dpr != _dpr) {
+        _size = size;
+        _dpr = dpr;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _render());
+      }
+      final scene = _scene;
+      return RepaintBoundary(
+        child: scene == null
+            ? const ColoredBox(color: Color(0xFF0E0E11))
+            : RawImage(
+                image: scene,
+                width: size.width,
+                height: size.height,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.low,
+              ),
+      );
+    },
+  );
 }
 
 /// User-chosen images, blurred, cross-fading every 20 seconds.
@@ -619,19 +645,10 @@ Future<ui.Image?> _blur(File f, int width, double sigma) async {
 
 /// Shows [file] blurred; fades in once ready. Draws nothing while loading or if the file can't be read.
 class BlurredFile extends StatefulWidget {
-  const BlurredFile(
-    this.file, {
-    super.key,
-    this.width = 640,
-    this.sigma = 12,
-    this.opacity = 1,
-  });
+  const BlurredFile(this.file, {super.key, this.width = 640, this.sigma = 12});
   final File file;
   final int width;
   final double sigma;
-
-  /// Applied when the image is drawn (no layer of its own).
-  final double opacity;
   @override
   State<BlurredFile> createState() => _BlurredFileState();
 }
@@ -656,9 +673,6 @@ class _BlurredFileState extends State<BlurredFile> {
                 image: img,
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.medium,
-                opacity: widget.opacity == 1
-                    ? null
-                    : AlwaysStoppedAnimation(widget.opacity),
               ),
       );
     },
@@ -813,6 +827,13 @@ class _LyricsPaneState extends State<LyricsPane>
     _to = _targetOffset();
     _t0 = null;
     _len = len ?? _dur;
+    if (!slowClock.inUse) {
+      // nobody is looking: jump, instead of a glide at the display's rate
+      _ticker.stop();
+      final pos = scroll.position;
+      scroll.jumpTo(_to.clamp(pos.minScrollExtent, pos.maxScrollExtent));
+      return;
+    }
     if (!_ticker.isActive) _ticker.start();
   }
 
@@ -1037,6 +1058,8 @@ class _LyricsPaneState extends State<LyricsPane>
             );
           } else {
             final s = _scale;
+            // unfocused: lines change size at once (nobody watches the 60 fps animation)
+            final lineDur = slowClock.inUse ? _dur : Duration.zero;
             body = Column(
               children: [
                 for (var i = 0; i < l.lines.length; i++)
@@ -1051,7 +1074,7 @@ class _LyricsPaneState extends State<LyricsPane>
                       key: ValueKey('lyric-$i'),
                       child: TweenAnimationBuilder<double>(
                         tween: Tween<double>(end: i == active ? 1.0 : s),
-                        duration: _dur,
+                        duration: lineDur,
                         curve: _curve,
                         builder: (context, sc, _) => InkWell(
                           borderRadius: BorderRadius.circular(Shapes.lgPlus),
@@ -1075,7 +1098,7 @@ class _LyricsPaneState extends State<LyricsPane>
                                   scale: sc,
                                   alignment: _topAlign,
                                   child: AnimatedDefaultTextStyle(
-                                    duration: _dur,
+                                    duration: lineDur,
                                     curve: _curve,
                                     textAlign: _textAlign(),
                                     style: _style(

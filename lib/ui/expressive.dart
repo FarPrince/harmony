@@ -426,31 +426,59 @@ class _PlayPauseButtonState extends State<PlayPauseButton> {
 
 // ───────────── slow clock ─────────────
 
-/// One 30 fps timer for the slow, endless animations (the travelling seek wave, the drifting Now playing background).
-/// They move under a pixel a step, so this looks the same as every frame; each step redraws the whole window, and at
-/// the display's rate they kept the GPU busy for as long as a song played or Now playing was open. Sharing one timer
-/// puts their steps into the same frames. Runs only while something listens; [tick] counts the steps.
+/// One 24 fps timer for the slow, endless animations (the travelling seek wave, the drifting Now playing background).
+/// They move about a pixel a step, so this looks nearly the same as every frame; but each step redraws the whole
+/// window (Impeller keeps no cached pictures between frames), and at the display's rate they kept the GPU busy for as
+/// long as a song played or Now playing was open. Sharing one timer puts their steps into the same frames. Runs only
+/// while something listens, and stops while the window is out of use (not focused, or minimized): [elapsed] stands
+/// still meanwhile, so nothing jumps when it comes back.
 class SlowClock extends ChangeNotifier {
-  static const step = Duration(milliseconds: 33);
+  static const step = Duration(milliseconds: 42);
   Timer? _timer;
+  final _clock = Stopwatch();
+  AppLifecycleListener? _lifecycle;
+  bool _inUse = true;
+
+  /// Steps taken so far.
   int tick = 0;
+
+  /// The window is focused (as far as this clock knows: it starts watching when first listened to).
+  bool get inUse => _inUse;
+
+  /// Time the clock has run.
+  Duration get elapsed => _clock.elapsed;
+
+  void _sync() {
+    final run = hasListeners && _inUse;
+    if (run && _timer == null) {
+      _clock.start();
+      _timer = Timer.periodic(step, (_) {
+        tick++;
+        notifyListeners();
+      });
+    } else if (!run && _timer != null) {
+      _timer!.cancel();
+      _timer = null;
+      _clock.stop();
+    }
+  }
 
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    _timer ??= Timer.periodic(step, (_) {
-      tick++;
-      notifyListeners();
-    });
+    _lifecycle ??= AppLifecycleListener(
+      onStateChange: (s) {
+        _inUse = s == AppLifecycleState.resumed;
+        _sync();
+      },
+    );
+    _sync();
   }
 
   @override
   void removeListener(VoidCallback listener) {
     super.removeListener(listener);
-    if (!hasListeners) {
-      _timer?.cancel();
-      _timer = null;
-    }
+    _sync();
   }
 }
 
