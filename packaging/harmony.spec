@@ -52,7 +52,9 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %changelog
 * Thu Oct 22 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.8-1
 - Faster start: the UI font is asked for by name, and the lyrics index is built in the background (4-5 s of work after every start is now ~0.2 s)
-- The playing song in the queue sits level with the current lyric; softer top and bottom fades; Clear queue has no background
+- Less GPU use: the seek wave and the Now playing background move at 30 fps instead of every frame (Now playing paused went from 60 to 15 frames a second)
+- The playing song in the queue starts at the same height as the current lyric; softer top and bottom fades; Clear queue has no background
+- A song deleted from the queue disappears from the list at once
 
 * Thu Oct 22 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.7-1
 - Fixed a hang: the UI thread spun at 100% while Now playing was open
