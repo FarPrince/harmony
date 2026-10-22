@@ -694,7 +694,6 @@ class _LyricsPaneState extends State<LyricsPane>
   Widget? _memo; // the last built pane: the pane is asked to rebuild on every player event, but only a few change it
   int? _memoKey;
   String _hKey = '';
-  double _viewportH = 0;
 
   // scroll tween
   double _from = 0, _to = 0;
@@ -744,21 +743,25 @@ class _LyricsPaneState extends State<LyricsPane>
 
   double get _scale => (app.lyricsSmall / app.lyricsBig).clamp(0.05, 1.0);
 
-  /// Scroll offset that puts the active line at 40% of the viewport once the size animation has finished.
+  /// Padding above the lines: line 0's text starts at the anchor (its text sits below half of its _vPad), so every
+  /// line can be brought there, the first included.
+  static double padTop(double viewportH) =>
+      viewportH * nowPlayingAnchor - _vPad / 2;
+
+  /// Padding below the lines: enough for the last line to reach the anchor too.
+  static double padBottom(double viewportH) =>
+      viewportH * (1 - nowPlayingAnchor);
+
+  /// Scroll offset that puts the top of the active line's text at [nowPlayingAnchor] (as the playing row in the
+  /// queue) once the size animation has finished. The padding lets every line get there.
   double _targetOffset() {
     if (!_ready || _h.isEmpty || active < 0 || active >= _h.length) return 0;
-    final pad = _viewportH * .25, s = _scale;
-    var top = pad;
+    final s = _scale;
+    var above = 0.0;
     for (var j = 0; j < active; j++) {
-      top += _h[j] * s + _vPad;
+      above += _h[j] * s + _vPad;
     }
-    final center = top + (_h[active] + _vPad) / 2;
-    var total = 2 * pad;
-    for (var j = 0; j < _h.length; j++) {
-      total += (j == active ? _h[j] : _h[j] * s) + _vPad;
-    }
-    final max = (total - _viewportH).clamp(0.0, double.infinity);
-    return (center - _viewportH * .4).clamp(0.0, max).toDouble();
+    return above;
   }
 
   void _retarget({Duration? len}) {
@@ -945,7 +948,6 @@ class _LyricsPaneState extends State<LyricsPane>
       listenable: app.lib, // settings changes apply live
       builder: (context, _) => LayoutBuilder(
         builder: (context, box) {
-          _viewportH = box.maxHeight;
           if (l.synced) {
             _ensureMeasured(box.maxWidth, l);
             if (!_ready) return const SizedBox.expand();
@@ -1082,8 +1084,9 @@ class _LyricsPaneState extends State<LyricsPane>
                       controller: scroll,
                       child: SingleChildScrollView(
                         controller: scroll,
-                        padding: EdgeInsets.symmetric(
-                          vertical: box.maxHeight * .25,
+                        padding: EdgeInsets.only(
+                          top: padTop(box.maxHeight),
+                          bottom: padBottom(box.maxHeight),
                         ),
                         child: body,
                       ),
@@ -1195,8 +1198,11 @@ class EdgeFade extends StatelessWidget {
   );
 }
 
-/// The queue keeps the playing track where the lyrics keep the current line (see [_LyricsPaneState._targetOffset]): it
-/// scrolls whenever the position in the queue changes.
+/// Where Now playing keeps the current lyric's first line and the playing row's top: this far down the pane.
+const nowPlayingAnchor = 1 / 3;
+
+/// The queue keeps the playing row's top where the lyrics keep the current line's text (see
+/// [_LyricsPaneState._targetOffset]): it scrolls whenever the position in the queue changes.
 class QueuePane extends StatefulWidget {
   const QueuePane({super.key});
   @override
@@ -1213,20 +1219,14 @@ class _QueuePaneState extends State<QueuePane> {
   double _viewportH = 0;
   int _lastPos = -1;
 
-  /// Padding above and below the rows, as the lyrics have.
-  double get _pad => _viewportH * .25;
+  /// Space between rows: the highlight starts this far into a row.
+  static const rowGap = 2.0;
 
-  /// The offset that puts row [i]'s middle at 40% of the pane, like the current lyric, within the list's ends.
-  double _offsetFor(int i) {
-    final max = math.max(
-      0.0,
-      2 * _pad + app.player.q.items.length * rowExtent - _viewportH,
-    );
-    return (_pad + i * rowExtent + rowExtent / 2 - _viewportH * .4).clamp(
-      0.0,
-      max,
-    );
-  }
+  /// Padding above the rows: row 0's highlight starts at the anchor, so every row can be brought there, as every lyric.
+  double get _padTop => _viewportH * nowPlayingAnchor - rowGap;
+
+  /// The offset that puts row [i]'s highlight top at the anchor, like the current lyric's text.
+  double _offsetFor(int i) => i * rowExtent;
 
   @override
   void initState() {
@@ -1333,7 +1333,10 @@ class _QueuePaneState extends State<QueuePane> {
     double numWidth,
   ) => ReorderableListView.builder(
     scrollController: scroll,
-    padding: EdgeInsets.symmetric(vertical: _pad),
+    padding: EdgeInsets.only(
+      top: _padTop,
+      bottom: _LyricsPaneState.padBottom(_viewportH),
+    ),
     itemExtent: rowExtent,
     buildDefaultDragHandles: false,
     itemCount: p.q.items.length,
@@ -1348,7 +1351,7 @@ class _QueuePaneState extends State<QueuePane> {
       // A lean row (no ListTile / IconButton): a queue of hundreds is built in one go when the tab opens.
       return Padding(
         key: ValueKey('${t.path}#$i'),
-        padding: const EdgeInsets.symmetric(vertical: 2),
+        padding: const EdgeInsets.symmetric(vertical: rowGap),
         child: Material(
           color: cur ? cs.secondaryContainer : Colors.transparent,
           shape: Shapes.rect(Shapes.lgPlus),

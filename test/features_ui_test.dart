@@ -1274,38 +1274,57 @@ void main() {
       },
     );
 
-    testWidgets(
-      'queue scrolls the playing track to where the lyrics keep the current line',
-      (tester) async {
-        final tracks = [
-          for (var i = 0; i < 40; i++)
-            fakeTrack('Q$i', artist: 'A', album: 'B', no: i),
-        ];
-        final h = await boot(tester, tracks: tracks);
-        await h.player.playList(h.lib.tracks, 0);
-        app.openNowPlaying('queue');
-        await tester.pump(const Duration(milliseconds: 700));
-        await h.player.playIndex(20);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 700));
-        // the row's middle at 40% of the pane, as the current lyric (LyricsPane._targetOffset)
-        final row = tester.getCenter(
-          find
-              .descendant(
-                of: find.byType(ReorderableListView),
-                matching: find.byKey(const ValueKey('/music/Q20.mp3#20')),
+    for (final (row, seconds, line) in [(20, 151, 50), (0, 0, 0)]) {
+      testWidgets(
+        'the playing row in the queue starts where the current lyric does (row $row, line $line)',
+        (tester) async {
+          String lrc(int n) => [
+            for (var i = 0; i < n; i++)
+              '[${(i * 3 ~/ 60).toString().padLeft(2, '0')}:${(i * 3 % 60).toString().padLeft(2, '0')}.00]line $i',
+          ].join('\n');
+          final tracks = [
+            for (var i = 0; i < 40; i++)
+              fakeTrack('Q$i', artist: 'A', album: 'B', no: i, dur: 900)
+                ..lyrics = lrc(100),
+          ];
+          final h = await boot(tester, tracks: tracks);
+          await h.player.playList(tracks, row);
+          h.backends[0].emitPosition(Duration(seconds: seconds));
+          await tester.pump();
+          Future<void> frames() async {
+            for (var i = 0; i < 30; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+          }
+
+          app.openNowPlaying('lyrics');
+          await frames();
+          final pane = tester.getRect(find.byKey(const ValueKey('np-pane')));
+          final lyricTop = tester.getTopLeft(find.text('line $line')).dy;
+
+          app.setNpTab('queue');
+          await frames();
+          final rowTop = tester
+              .getTopLeft(
+                find
+                    .descendant(
+                      of: find.byKey(ValueKey('/music/Q$row.mp3#$row')),
+                      matching: find.byType(Material),
+                    )
+                    .first,
               )
-              .first,
-        );
-        final pane = tester.getRect(find.byType(ReorderableListView));
-        expect(
-          row.dy - pane.top,
-          moreOrLessEquals(pane.height * .4, epsilon: 1),
-          reason: 'row 20 sits where the current lyric does',
-        );
-        await settle(tester);
-      },
-    );
+              .dy;
+
+          expect(rowTop, moreOrLessEquals(lyricTop, epsilon: 1));
+          expect(
+            rowTop - pane.top,
+            moreOrLessEquals(pane.height / 3, epsilon: 1),
+            reason: 'both at the anchor, a third of the way down',
+          );
+          await settle(tester);
+        },
+      );
+    }
 
     testWidgets('Audio info lists the signal path', (tester) async {
       final h = await boot(tester);
