@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 /// Keeps the computer awake through the freedesktop Inhibit portal (`org.freedesktop.portal.Inhibit`: KDE Plasma,
 /// GNOME and the others with xdg-desktop-portal). While music plays the system does not suspend, and if the window is
 /// focused too the screen does not lock, dim or turn off either. A playing song in the background still lets the
-/// screen lock, and nothing is held while paused or stopped. The portal drops an inhibition by itself when the app's bus connection closes, so a crash leaves nothing
-/// behind. Without a portal nothing happens.
+/// screen lock, and nothing is held while paused or stopped. The portal drops an inhibition by itself when the app's
+/// bus connection closes, so a crash leaves nothing behind. Without a portal nothing happens.
 class PowerInhibitor {
   PowerInhibitor({DBusClient? client}) : _client = client;
 
