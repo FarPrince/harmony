@@ -9,7 +9,7 @@ Playback uses libmpv (`media_kit`), tags are read with `audio_metadata_reader`, 
 **RPM (Fedora, x86_64)** — download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it:
 
 ```bash
-sudo dnf install ./harmony-1.1.8-1.fc44.x86_64.rpm      # pulls in mpv-libs and gtk3
+sudo dnf install ./harmony-1.1.9-1.fc44.x86_64.rpm      # pulls in mpv-libs and gtk3
 ```
 
 The RPM is built on Fedora 44; other Fedora releases may need a rebuild (see [Packaging](#packaging)). The package installs the app to `/usr/lib64/harmony`, a `harmony` command, a menu entry and the icon.

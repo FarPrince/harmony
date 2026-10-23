@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.8}
+%{!?harmony_version:%global harmony_version 1.1.9}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,9 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Fri Oct 23 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.9-1
+- The computer does not go to sleep while music plays, and the screen does not lock or turn off while music plays with the window focused (through the freedesktop Inhibit portal); nothing is blocked while paused or stopped
+
 * Thu Oct 22 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.8-1
 - Faster start: the UI font is asked for by name, and the lyrics index is built in the background (4-5 s of work after every start is now ~0.2 s)
 - Much less GPU use: the seek wave and the Now playing background step at 24 fps instead of every frame, the background is drawn at a quarter size, the seek bar is rebuilt once a second, and nothing moves while the window is unfocused or minimized
