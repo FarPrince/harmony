@@ -4,9 +4,9 @@ import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 
 /// Keeps the computer awake through the freedesktop Inhibit portal (`org.freedesktop.portal.Inhibit`: KDE Plasma,
-/// GNOME and the others with xdg-desktop-portal). While music plays the system does not suspend; while the window is
-/// focused the screen does not lock, dim or turn off either. A playing song in the background still lets the screen
-/// lock. The portal drops an inhibition by itself when the app's bus connection closes, so a crash leaves nothing
+/// GNOME and the others with xdg-desktop-portal). While music plays the system does not suspend, and if the window is
+/// focused too the screen does not lock, dim or turn off either. A playing song in the background still lets the
+/// screen lock, and nothing is held while paused or stopped. The portal drops an inhibition by itself when the app's bus connection closes, so a crash leaves nothing
 /// behind. Without a portal nothing happens.
 class PowerInhibitor {
   PowerInhibitor({DBusClient? client}) : _client = client;
@@ -24,7 +24,7 @@ class PowerInhibitor {
   bool get playing => _playing;
 
   /// The flags wanted for the current state.
-  int get wanted => (_playing ? suspend : 0) | (_focused ? idle : 0);
+  int get wanted => _playing ? suspend | (_focused ? idle : 0) : 0;
 
   /// The flags the portal currently holds for us.
   int get held => _held;
@@ -54,11 +54,7 @@ class PowerInhibitor {
             ).callMethod(_iface, 'Inhibit', [
               DBusString(''), // no window handle: the inhibition is the app's
               DBusUint32(want),
-              DBusDict.stringVariant({
-                'reason': DBusString(
-                  want & suspend != 0 ? 'Playing music' : 'Harmony is in use',
-                ),
-              }),
+              DBusDict.stringVariant({'reason': DBusString('Playing music')}),
             ], replySignature: DBusSignature('o'));
         _handle = r.values.first as DBusObjectPath;
         _held = want;

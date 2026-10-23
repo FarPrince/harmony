@@ -83,7 +83,7 @@ Future<void> main() async {
   lastfm.loadCachedHistory().then((_) => lastfm.refreshHistoryIfStale());
   MprisService(player, lib).start(); // media keys / KDE media controls; silently skipped without a session bus
 
-  // No suspend while music plays; no screen lock or blanking while the window is focused.
+  // While music plays: no suspend, and no screen lock or blanking if the window is focused too.
   final inhibitor = PowerInhibitor()
     ..update(
       focused:

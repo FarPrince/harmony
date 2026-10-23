@@ -81,17 +81,19 @@ void main() {
 
       test('one inhibition at a time, following playback and focus', () async {
         await inh.update(focused: true);
-        expect(portal.active.values, [i]);
-        expect(portal.reasons.last, 'Harmony is in use');
+        expect(portal.active, isEmpty, reason: 'focused but not playing');
 
         await inh.update(playing: true);
-        expect(portal.active.values, [
-          s | i,
-        ], reason: 'the old one is released');
+        expect(portal.active.values, [s | i]);
         expect(portal.reasons.last, 'Playing music');
 
         await inh.update(focused: false);
-        expect(portal.active.values, [s], reason: 'the screen may lock now');
+        expect(portal.active.values, [
+          s,
+        ], reason: 'the old one is released; the screen may lock now');
+
+        await inh.update(focused: true);
+        expect(portal.active.values, [s | i]);
 
         await inh.update(playing: false);
         expect(portal.active, isEmpty);
