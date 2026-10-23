@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart' hide Track;
 
 import 'core/artist_images.dart';
 import 'core/desktop_accent.dart';
+import 'core/inhibit.dart';
 import 'core/lastfm.dart';
 import 'core/library.dart';
 import 'core/mpris.dart';
@@ -82,9 +83,24 @@ Future<void> main() async {
   lastfm.loadCachedHistory().then((_) => lastfm.refreshHistoryIfStale());
   MprisService(player, lib).start(); // media keys / KDE media controls; silently skipped without a session bus
 
+  // No suspend while music plays; no screen lock or blanking while the window is focused.
+  final inhibitor = PowerInhibitor()
+    ..update(
+      focused:
+          (WidgetsBinding.instance.lifecycleState ??
+              AppLifecycleState.resumed) ==
+          AppLifecycleState.resumed,
+    );
+  player.addListener(() {
+    if (player.playing != inhibitor.playing)
+      inhibitor.update(playing: player.playing);
+  });
+
   app.attachPlaybackListeners();
   // Closing the window asks first: finish the waiting saves (settings, sort order, queue, library), then quit.
   AppLifecycleListener(
+    onStateChange: (s) =>
+        inhibitor.update(focused: s == AppLifecycleState.resumed),
     onExitRequested: () async {
       saveQueue();
       await lib.flush();
