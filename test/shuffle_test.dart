@@ -41,24 +41,19 @@ void main() {
     expect(starts.contains('T0') && starts.length == 1, isFalse);
   });
 
-  test(
-    'Play starts at the top normally, and on a random track when shuffle is on',
-    () async {
-      final h = Harness();
-      final p = await make(h, 7);
-      await p.playAll(tracks);
-      expect(p.current!.title, 'T0');
-      expect(p.q.items, tracks, reason: 'in order');
-      p.setShuffle(true);
-      final starts = <String>{};
-      for (var i = 0; i < 25; i++) {
-        await p.playAll(tracks);
-        starts.add(p.current!.title);
-      }
-      expect(starts.length, greaterThan(8));
-      h.dispose();
-    },
-  );
+  test('Play turns shuffle off and plays in the order shown, from the top', () async {
+    final h = Harness();
+    final p = await make(h, 7);
+    await p.playAll(tracks);
+    expect(p.current!.title, 'T0');
+    expect(p.q.items, tracks, reason: 'in order');
+    p.setShuffle(true);
+    await p.playAll(tracks);
+    expect(p.q.shuffle, isFalse);
+    expect(p.current!.title, 'T0');
+    expect(p.q.items, tracks, reason: 'in order even after shuffle was on');
+    h.dispose();
+  });
 
   test('empty list is a no-op', () async {
     final h = Harness();
