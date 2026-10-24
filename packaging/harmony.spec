@@ -1,6 +1,6 @@
 # Harmony: binary RPM of the Flutter release bundle (flutter build linux --release), made by scripts/build-rpm.sh.
 # The bundle is built before rpmbuild runs; this spec only installs it.
-%{!?harmony_version:%global harmony_version 1.1.9}
+%{!?harmony_version:%global harmony_version 1.2.0}
 
 # The Flutter engine and the AOT snapshot must not be stripped or rewritten, and there is no source to build debuginfo from.
 %global debug_package %{nil}
@@ -50,6 +50,10 @@ sed 's#@INSTALL_DIR@/harmony#%{_bindir}/harmony#' com.example.harmony.desktop \
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sat Oct 24 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.2.0-1
+- Select several tracks, albums, artists or genres (Ctrl+click, Shift+click for a range, or the check box on a tile) and play, shuffle, play next or add them all to the queue from the bar at the bottom of the page
+- Play on a page plays it in the order shown (Recently added: newest first) with shuffle off; Shuffle starts on a random track
+
 * Fri Oct 23 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 1.1.9-1
 - The computer does not go to sleep while music plays, and the screen does not lock or turn off while music plays with the window focused (through the freedesktop Inhibit portal); nothing is blocked while paused or stopped
 
