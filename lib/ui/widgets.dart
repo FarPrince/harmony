@@ -12,6 +12,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import 'app_state.dart';
 import 'browser.dart';
+import 'selection.dart';
 import 'expressive.dart';
 
 String fmtTime(num sec) {
@@ -827,6 +828,7 @@ Future<void> showTrackMenu(
       item('play', Icons.play_arrow, tr('menu.play')),
       item('next', Icons.skip_next, tr('menu.playNext')),
       item('queue', Icons.queue_music, tr('menu.addQueue')),
+      item('select', Icons.check_circle_outline, tr('menu.select')),
       const PopupMenuDivider(),
       item('album', Icons.album, tr('menu.goAlbum')),
       for (var i = 0; i < artists.length; i++)
@@ -859,6 +861,12 @@ Future<void> showTrackMenu(
     case 'queue':
       app.player.enqueue([t]);
       app.toast(tr('menu.addQueue'));
+    case 'select':
+      app.selection.toggle(
+        (SelKind.track, t.path),
+        scope: list,
+        index: list == null ? -1 : index,
+      );
     case 'album':
       app.go(Kind.album, t.albumKey);
     case 'genre':

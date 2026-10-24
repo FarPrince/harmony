@@ -9,6 +9,8 @@ import '../core/models.dart';
 import 'app_state.dart';
 import 'expressive.dart';
 import 'lastfm_info.dart';
+import 'selection.dart';
+import 'selection_bar.dart';
 import 'widgets.dart';
 
 const double rowHeight = 60;
@@ -37,14 +39,29 @@ class TrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final wide = MediaQuery.sizeOf(context).width > 900;
+    final me = (SelKind.track, track.path);
     // Only the playing track's row reacts to playback, and only when the track changes.
-    return ValueListenableBuilder<String?>(
-      valueListenable: app.currentPath,
-      builder: (context, current, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([app.currentPath, app.selection]),
+      builder: (context, _) {
         var lastDown = Offset.zero;
-        final playing = current == track.path;
+        final playing = app.currentPath.value == track.path;
+        final selected = app.selection.contains(me);
+        // a click on something selected acts on the whole selection
+        void menu({BuildContext? from, Offset? at}) => selected
+            ? showSelectionMenu(context, from: from, at: at)
+            : showTrackMenu(
+                context,
+                track,
+                from: from,
+                at: at,
+                list: list,
+                index: index,
+              );
         final dim = TextStyle(
-          color: playing
+          color: selected
+              ? cs.onPrimaryContainer.withValues(alpha: .8)
+              : playing
               ? cs.onSecondaryContainer.withValues(alpha: .8)
               : cs.onSurfaceVariant,
         );
@@ -55,33 +72,36 @@ class TrackRow extends StatelessWidget {
               lastDown = e.position; // where a long press will open its menu
               if (e.kind == PointerDeviceKind.mouse &&
                   e.buttons == kSecondaryMouseButton) {
-                showTrackMenu(
-                  context,
-                  track,
-                  at: e.position,
-                  list: list,
-                  index: index,
-                );
+                menu(at: e.position);
               }
             },
             child: Material(
-              color: playing ? cs.secondaryContainer : Colors.transparent,
+              color: selected
+                  ? cs.primaryContainer
+                  : playing
+                  ? cs.secondaryContainer
+                  : Colors.transparent,
               shape: Shapes.rect(Shapes.lgPlus),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => app.player.playList(list, index),
-                onLongPress: () => showTrackMenu(
-                  context,
-                  track,
-                  at: lastDown,
-                  list: list,
-                  index: index,
-                ),
+                onTap: () {
+                  if (!app.selection.tap(
+                    list,
+                    index,
+                    (i) => (SelKind.track, list[i].path),
+                  )) {
+                    app.player.playList(list, index);
+                  }
+                },
+                onLongPress: () => menu(at: lastDown),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Row(
                     children: [
-                      CoverArt(track, size: 44, radius: Shapes.md),
+                      _Checked(
+                        selected,
+                        child: CoverArt(track, size: 44, radius: Shapes.md),
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         flex: 3,
@@ -97,7 +117,9 @@ class TrackRow extends StatelessWidget {
                                 fontWeight: playing
                                     ? FontWeight.w700
                                     : FontWeight.w500,
-                                color: playing
+                                color: selected
+                                    ? cs.onPrimaryContainer
+                                    : playing
                                     ? cs.onSecondaryContainer
                                     : cs.onSurface,
                               ),
@@ -151,13 +173,9 @@ class TrackRow extends StatelessWidget {
                       Builder(
                         builder: (c) => InkResponse(
                           radius: 18,
-                          onTap: () => showTrackMenu(
-                            context,
-                            track,
-                            from: c, // the menu opens right under this button
-                            list: list,
-                            index: index,
-                          ),
+                          onTap: () => menu(
+                            from: c,
+                          ), // the menu opens right under this button
                           child: Padding(
                             padding: const EdgeInsets.all(10),
                             child: Icon(
@@ -176,6 +194,33 @@ class TrackRow extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// A cover with a check mark over it while it is selected.
+class _Checked extends StatelessWidget {
+  const _Checked(this.selected, {required this.child, this.round = false});
+  final bool selected, round;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    if (!selected) return child;
+    final cs = Theme.of(context).colorScheme;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        child,
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: cs.primary.withValues(alpha: .72),
+              shape: round ? const CircleBorder() : Shapes.rect(Shapes.md),
+            ),
+            child: Icon(Icons.check, color: cs.onPrimary),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -739,13 +784,15 @@ class _Tile {
     this.title,
     this.sub,
     this.cover,
-    this.onTap, {
+    this.onTap,
+    this.sel, {
     this.round = false,
     this.artist,
   });
   final String title, sub;
   final Track? cover;
   final VoidCallback onTap;
+  final SelItem sel; // what selecting the tile picks
   final bool round;
   final Group? artist; // when set, the tile shows the artist picture (falls back to the cover)
 }
@@ -758,19 +805,28 @@ Widget _gridSliver(List<_Tile> tiles) => SliverGrid.builder(
     childAspectRatio: .82,
   ),
   itemCount: tiles.length,
-  itemBuilder: (c, i) => _TileCard(tiles[i]),
+  itemBuilder: (c, i) => _TileCard(tiles, i),
 );
 
 /// Album / artist / genre tile: the cover grows a little under the pointer (spring), the ink follows the large corners.
 class _TileCard extends StatefulWidget {
-  const _TileCard(this.t);
-  final _Tile t;
+  const _TileCard(this.tiles, this.index);
+  final List<_Tile> tiles;
+  final int index;
+  _Tile get t => tiles[index];
   @override
   State<_TileCard> createState() => _TileCardState();
 }
 
 class _TileCardState extends State<_TileCard> {
   bool _hover = false;
+  Offset _lastDown = Offset.zero;
+
+  void _toggle() => app.selection.toggle(
+    widget.t.sel,
+    scope: widget.tiles,
+    index: widget.index,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -779,54 +835,135 @@ class _TileCardState extends State<_TileCard> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Shapes.xl),
-          onTap: t.onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: AnimatedScale(
-                    scale: _hover ? 1.04 : 1,
-                    duration: Motion.fastSpatial.duration,
-                    curve: Motion.fastSpatial,
-                    child: LayoutBuilder(
-                      builder: (c, box) => t.artist != null
-                          ? ArtistArt(
-                              t.artist!,
-                              size: box.biggest.shortestSide,
-                              round: true,
-                            )
-                          : CoverArt(
-                              t.cover,
-                              size: box.biggest.shortestSide,
-                              radius: Shapes.xl,
-                              round: t.round,
-                            ),
-                    ),
+      child: ListenableBuilder(
+        listenable: app.selection,
+        builder: (context, _) {
+          final selected = app.selection.contains(t.sel);
+          return Listener(
+            onPointerDown: (e) {
+              _lastDown = e.position;
+              if (selected &&
+                  e.kind == PointerDeviceKind.mouse &&
+                  e.buttons == kSecondaryMouseButton) {
+                showSelectionMenu(context, at: e.position);
+              }
+            },
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(Shapes.xl),
+                onTap: () {
+                  if (!app.selection.tap(
+                    widget.tiles,
+                    widget.index,
+                    (i) => widget.tiles[i].sel,
+                  )) {
+                    t.onTap();
+                  }
+                },
+                onLongPress: () => selected
+                    ? showSelectionMenu(context, at: _lastDown)
+                    : _toggle(),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: AnimatedScale(
+                          scale: selected
+                              ? .92
+                              : _hover
+                              ? 1.04
+                              : 1,
+                          duration: Motion.fastSpatial.duration,
+                          curve: Motion.fastSpatial,
+                          child: LayoutBuilder(
+                            builder: (c, box) {
+                              final size = box.biggest.shortestSide;
+                              final round = t.artist != null || t.round;
+                              return Center(
+                                child: SizedBox.square(
+                                  dimension: size,
+                                  child: Stack(
+                                    children: [
+                                      _Checked(
+                                        selected,
+                                        round: round,
+                                        child: t.artist != null
+                                            ? ArtistArt(
+                                                t.artist!,
+                                                size: size,
+                                                round: true,
+                                              )
+                                            : CoverArt(
+                                                t.cover,
+                                                size: size,
+                                                radius: Shapes.xl,
+                                                round: t.round,
+                                              ),
+                                      ),
+                                      // a check box to pick it, on hover or while something is picked
+                                      if (!selected &&
+                                          (_hover || app.selection.active))
+                                        Positioned(
+                                          left: round ? size * .1 : 8,
+                                          top: round ? size * .1 : 8,
+                                          child: Material(
+                                            color: cs.surface.withValues(
+                                              alpha: .85,
+                                            ),
+                                            shape: const CircleBorder(),
+                                            child: InkResponse(
+                                              key: ValueKey(
+                                                'select-${t.sel.$1.name}-${t.sel.$2}',
+                                              ),
+                                              radius: 18,
+                                              onTap: _toggle,
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  6,
+                                                ),
+                                                child: Icon(
+                                                  Icons.check_circle_outline,
+                                                  size: 22,
+                                                  color: cs.onSurface,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        t.sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                Text(
-                  t.sub,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -916,6 +1053,7 @@ class AlbumsView extends StatelessWidget {
           '${a.artist}${a.year != null ? ' · ${a.year}' : ''}',
           a.tracks.first,
           () => app.go(Kind.album, a.key),
+          (SelKind.album, a.key),
         ),
     ], sort: SortButton(page: 'albums', options: options));
   }
@@ -953,6 +1091,7 @@ class ArtistsView extends StatelessWidget {
           count('track', a.tracks.length),
           a.tracks.first,
           () => app.go(Kind.artist, a.name),
+          (SelKind.artist, a.name),
           round: true,
           artist: a,
         ),
@@ -990,6 +1129,7 @@ class GenresView extends StatelessWidget {
           count('track', g.tracks.length),
           g.tracks.first,
           () => app.go(Kind.genre, g.name),
+          (SelKind.genre, g.name),
         ),
     ], sort: SortButton(page: 'genres', options: options));
   }
@@ -1074,11 +1214,7 @@ class ArtistView extends StatelessWidget {
       for (final k in a.albumKeys)
         if (app.lib.albums[k] != null) app.lib.albums[k]!,
     ];
-    final tracks = [...a.tracks]
-      ..sort((x, y) {
-        final c = x.album.compareTo(y.album);
-        return c != 0 ? c : (x.trackNo ?? 0).compareTo(y.trackNo ?? 0);
-      });
+    final tracks = artistTracks(a);
     return TrackPage(
       header: PageHeader(
         a.name,
@@ -1111,6 +1247,7 @@ class ArtistView extends StatelessWidget {
                 '${al.year ?? ''}',
                 al.tracks.first,
                 () => app.go(Kind.album, al.key),
+                (SelKind.album, al.key),
               ),
           ]),
         ),
@@ -1127,7 +1264,7 @@ class GenreView extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = app.lib.genres[name];
     if (g == null) return const EmptyState(Icons.error_outline, '404');
-    final tracks = [...g.tracks]..sort((a, b) => a.artist.compareTo(b.artist));
+    final tracks = genreTracks(g);
     return TrackPage(
       header: PageHeader(
         g.name,
@@ -1311,6 +1448,7 @@ class SearchView extends StatelessWidget {
                   count('track', a.tracks.length),
                   a.tracks.first,
                   () => app.go(Kind.artist, a.name),
+                  (SelKind.artist, a.name),
                   round: true,
                   artist: a,
                 ),
@@ -1328,6 +1466,7 @@ class SearchView extends StatelessWidget {
                   a.artist,
                   a.tracks.first,
                   () => app.go(Kind.album, a.key),
+                  (SelKind.album, a.key),
                 ),
             ]),
           ),

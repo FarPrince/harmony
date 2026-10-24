@@ -13,6 +13,7 @@ import '../core/library.dart';
 import '../core/models.dart';
 import '../core/player.dart';
 import '../core/storage.dart';
+import 'selection.dart';
 import 'warmup.dart';
 import 'widgets.dart' show playerBarExtent;
 
@@ -99,6 +100,9 @@ class AppState extends ChangeNotifier {
   final Library lib;
   final PlayerController player;
   late LastFm lastfm;
+
+  /// What is picked on the current page for playing or queueing all at once; a new page clears it.
+  final selection = Selection();
 
   /// The Charts page's state; made on first use, so it follows whichever [lastfm] is set by then.
   late final ChartsController charts = ChartsController(lastfm, lib);

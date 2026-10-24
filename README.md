@@ -29,6 +29,7 @@ Add music in **Settings → Library**.
 ## Features
 
 - **Library**: tracks, albums, artists, genres, recently added, recently played and most played (each tab can be hidden in Settings), live search, sortable lists, a collapsible sidebar (it hides itself in Now playing). Artist tags such as "RAYE, Al Green" are split and linked separately. Refresh (new and deleted files) and Reindex (rebuild), optionally on launch. Settings shows library statistics.
+- **Select several**: Ctrl+click picks tracks, albums, artists or genres (or a mix, on the search page), Shift+click picks a range, and album, artist and genre tiles show a check box on hover; once something is picked a plain click picks too. A bar at the bottom plays, shuffles, plays next or adds them all to the queue (albums, artists and genres in their pages' order, in the order picked); right-clicking something picked opens the same actions. Esc or a new page clears the selection.
 - **Queue**: drag to reorder, play next, remove (the row goes at once), shuffle and repeat. A page's Play button plays its tracks in the order shown (Recently added: newest first) with shuffle off; Shuffle turns shuffle on and starts on a random track. In Now playing, Clear queue sits in the queue's top-right corner with the rows fading out under it.
 - **Audio control panel** (play bar): speed, pitch, volume boost up to 300%, crossfade 2–30 s, ReplayGain (track or album) with pre-amp, exclusive audio. The queue resumes on launch.
 - **Lyrics (local only)**: from tags, `.lrc`/`.txt` files beside the track (several name patterns), your library folders and extra lyrics folders. Synced scrolling; click a line to seek. Nothing touches the network.
@@ -103,7 +104,7 @@ They are ignored while you type in a field or a dialog is open.
 | B | Collapse or expand the sidebar |
 | / or Ctrl + F | Focus search |
 | Ctrl + ← / → | Back / forward between pages |
-| Esc | Back |
+| Esc | Clear the selection, else back |
 
 **Left out on purpose:** Discord Rich Presence, a Plus subscription (and the Supabase login that goes with it), playlists, favorites, other languages (English only, American spelling).
 **Not supported:** Windows, macOS and Android.
