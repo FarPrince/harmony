@@ -115,11 +115,12 @@ class PlayerController extends ChangeNotifier {
     await _load(autoplay: true);
   }
 
-  /// "Play": starts at the top, or on a random track when shuffle is already on.
-  Future<void> playAll(List<Track> list) => playList(
-    list,
-    q.shuffle && list.isNotEmpty ? _rng.nextInt(list.length) : 0,
-  );
+  /// "Play": turns shuffle off and plays the list in the order it is shown, from the top.
+  Future<void> playAll(List<Track> list) async {
+    if (list.isEmpty) return;
+    q.setShuffle(false);
+    await playList(list, 0);
+  }
 
   /// "Shuffle": turns shuffle on and starts on a random track.
   Future<void> playShuffled(List<Track> list) async {
