@@ -16,6 +16,7 @@ import 'expressive.dart';
 import 'flight.dart';
 import 'now_playing.dart';
 import 'panels.dart';
+import 'selection_bar.dart';
 import 'settings.dart';
 import 'views.dart';
 import 'widgets.dart';
@@ -184,7 +185,10 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
         extentOffset: _search.text.length,
       );
     } else if (k == LogicalKeyboardKey.escape) {
-      app.back();
+      // the first Escape drops a selection, the next goes back
+      app.selection.active && !app.nowPlayingOpen
+          ? app.selection.clear()
+          : app.back();
     } else {
       return false;
     }
@@ -212,7 +216,19 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
           child: Column(
             children: [
               _topBar(context),
-              Expanded(child: _Content(paused: np)),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: _Content(paused: np)),
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Center(child: SelectionBar()),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -463,7 +479,9 @@ class _ContentState extends State<_Content> {
   // `app` also fires for things that do not change the page (opening Now playing, a new tab order …): only a new
   // destination rebuilds it. Rebuilding every visible row of a long list for nothing is a frame's worth of work.
   void _onApp() {
-    if (app.dest != _dest) setState(() => _dest = app.dest);
+    if (app.dest == _dest) return;
+    app.selection.clear(); // a selection belongs to the page it was made on
+    setState(() => _dest = app.dest);
   }
 
   @override
