@@ -14,20 +14,23 @@ fn main() {
             format!("shaders/{shader}.frag"),
             format!("shaders/{shader}.frag.qsb"),
         );
-        let status = std::process::Command::new(&qsb)
-            .args([
-                "--glsl",
-                "100 es,120,150",
-                "--hlsl",
-                "50",
-                "--msl",
-                "12",
-                "-o",
-                &out,
-                &src,
-            ])
-            .status();
-        if !matches!(status, Ok(s) if s.success()) {
+        let args = [
+            "--glsl",
+            "100 es,120,150",
+            "--hlsl",
+            "50",
+            "--msl",
+            "12",
+            "-o",
+            &out,
+            &src,
+        ];
+        // in the format Qt 6.4 reads (newer qsb writes a newer one by default), so the committed .qsb files work with any
+        // Qt 6.4 or later; a qsb too old to know the option writes an old format anyway
+        let ok = |extra: &[&str]| {
+            matches!(std::process::Command::new(&qsb).args(extra).args(args).status(), Ok(s) if s.success())
+        };
+        if !ok(&["--qsbversion", "64"]) && !ok(&[]) {
             println!("cargo::warning=qsb failed for {src}; using the shader compiled before");
         }
         println!("cargo::rerun-if-changed={src}");
