@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show pid;
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
@@ -409,15 +410,23 @@ class MprisService {
   final DBusClient _client;
   MprisObject? _obj;
 
-  /// Registers `org.mpris.MediaPlayer2.harmony`. Returns false if no session bus is available.
+  /// Registers `org.mpris.MediaPlayer2.harmony`, or `….harmony.instance<pid>` when another Harmony holds that name
+  /// (as MPRIS allows), so a second window has media controls too. Returns false if no session bus is available.
   Future<bool> start() async {
     try {
       _obj = MprisObject(player, lib, onRaise: onRaise, onQuit: onQuit);
       await _client.registerObject(_obj!);
-      await _client.requestName(
-        'org.mpris.MediaPlayer2.harmony',
+      const name = 'org.mpris.MediaPlayer2.harmony';
+      final reply = await _client.requestName(
+        name,
         flags: {DBusRequestNameFlag.doNotQueue},
       );
+      if (reply == DBusRequestNameReply.exists) {
+        await _client.requestName(
+          '$name.instance$pid',
+          flags: {DBusRequestNameFlag.doNotQueue},
+        );
+      }
       return true;
     } catch (e) {
       debugPrint('MPRIS unavailable: $e');
