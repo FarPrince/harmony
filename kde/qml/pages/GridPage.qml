@@ -21,6 +21,9 @@ GridView {
 
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    // the header grows once the page info is in; at the top, stay at the top instead of leaving it above the view
+    property real topY: 0
+    onOriginYChanged: { if (contentY === topY) contentY = originY; topY = originY }
     cacheBuffer: 400
     reuseItems: true
     leftMargin: 20
