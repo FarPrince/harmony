@@ -8,7 +8,7 @@ Item {
     id: bg
     property bool running: true
     property string source: Backend.curBlurred
-    readonly property bool palette: Theme.get("np.palette", true)
+    readonly property bool usePalette: Theme.get("np.palette", true)
     property real t: 0
 
     readonly property bool active: running && visible && source !== ""
@@ -47,7 +47,7 @@ Item {
         readonly property real srcAspect: img.implicitHeight > 0 ? img.implicitWidth / img.implicitHeight : 1
         readonly property real itemAspect: width / Math.max(1, height)
         property size crop: srcAspect > itemAspect ? Qt.size(itemAspect / srcAspect, 1) : Qt.size(1, srcAspect / itemAspect)
-        property real grey: bg.palette ? 0 : 1
+        property real grey: bg.usePalette ? 0 : 1
         fragmentShader: "qrc:/harmony/frosty.frag.qsb"
     }
     Rectangle { // the veil alone while the cover loads
