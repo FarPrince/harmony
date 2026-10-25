@@ -1072,7 +1072,8 @@ class _SeekBarState extends State<SeekBar> {
 
   /// The position as last shown. mpv reports it many times a second, and each report redrew the whole window: the row
   /// is rebuilt when the shown second changes, the position jumps (a seek) or playback stops; the bar keeps moving in
-  /// between on the wave's own steps (WavySlider.advance).
+  /// between on the wave's own steps (WavySlider.advance). While the window is out of use it stands still, as the wave
+  /// does, so a playing song draws no frames; it catches up when the window comes back.
   Duration _shown = Duration.zero;
 
   @override
@@ -1080,22 +1081,34 @@ class _SeekBarState extends State<SeekBar> {
     super.initState();
     app.player.position.addListener(_onPosition);
     app.player.duration.addListener(_rebuild);
-    _shown = app.player.position.value;
+    windowInUse.addListener(_onInUse);
+    _shown = _reported = app.player.position.value;
   }
 
   @override
   void dispose() {
     app.player.position.removeListener(_onPosition);
     app.player.duration.removeListener(_rebuild);
+    windowInUse.removeListener(_onInUse);
     super.dispose();
   }
 
   void _rebuild() => setState(() => _shown = app.player.position.value);
 
+  void _onInUse() {
+    if (windowInUse.value) _rebuild();
+  }
+
+  /// The position mpv reported last, shown or not: a seek is a jump from this one.
+  Duration _reported = Duration.zero;
+
   void _onPosition() {
     final pos = app.player.position.value;
-    final jumped = (pos - _shown).abs() > const Duration(milliseconds: 1500);
-    if (!widget.playing || jumped || pos.inSeconds != _shown.inSeconds) {
+    final jumped = (pos - _reported).abs() > const Duration(milliseconds: 1500);
+    _reported = pos;
+    if (!widget.playing || jumped) {
+      _rebuild();
+    } else if (windowInUse.value && pos.inSeconds != _shown.inSeconds) {
       _rebuild();
     }
   }

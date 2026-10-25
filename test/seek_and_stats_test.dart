@@ -33,6 +33,54 @@ void main() {
   );
 
   testWidgets(
+    'while the window is out of use the seek row stands still, except for a seek; it catches up on return',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      final h = Harness();
+      final ts = [fakeTrack('Alpha', dur: 120)];
+      await h.init(tracks: ts);
+      addTearDown(h.dispose);
+      await h.player.playList(ts, 0);
+      await tester.pumpWidget(const HarmonyApp());
+      await tester.pump();
+      final b = h.backends.firstWhere((b) => b.path == ts[0].path);
+
+      b.emitPosition(const Duration(seconds: 5));
+      await tester.pump();
+      expect(find.text('0:05'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      b.emitPosition(const Duration(seconds: 6));
+      b.emitPosition(const Duration(milliseconds: 6900));
+      b.emitPosition(const Duration(milliseconds: 7700));
+      await tester.pump();
+      expect(find.text('0:05'), findsOneWidget);
+
+      b.emitPosition(const Duration(seconds: 40)); // a seek (media keys, MPRIS)
+      await tester.pump();
+      expect(find.text('0:40'), findsOneWidget);
+      b.emitPosition(const Duration(seconds: 41));
+      await tester.pump();
+      expect(find.text('0:40'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text('0:41'), findsOneWidget);
+      await tester.pump(
+        const Duration(seconds: 2),
+      ); // the debounced library save
+    },
+  );
+
+  testWidgets(
     'Left near the start stays at the start; Right near the end stays at the end',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

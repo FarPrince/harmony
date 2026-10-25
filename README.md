@@ -137,8 +137,8 @@ The goal is no frame over the 16.7 ms budget (60 fps) in any interaction. What k
 The goal at rest is to draw nothing: Impeller keeps no cached pictures between frames, so every frame redraws the whole window, and each frame costs GPU time whatever changed in it.
 
 - The endless animations (the travelling seek wave and the drifting Now playing background) step together on one 24 fps clock (`slowClock` in `lib/ui/expressive.dart`) instead of every frame, and the clock stops while the window is unfocused or minimized; lyrics then jump to a new line instead of gliding. The background is drawn into an image a quarter of the window's size each way when it moves, and each frame shows that image scaled up.
-- The seek row is rebuilt once a second (or on a seek or a pause), not on each of mpv's position reports; in between, the wave moves the bar on by the time since the last report.
-- Measured off-screen at 60 Hz: paused in the library about 0 fps; playing 24 fps (about 5% GPU); Now playing while playing 24–29 fps (6–8%), paused 12 fps (3%), unfocused about 1 fps (0.3%).
+- The seek row is rebuilt once a second (or on a seek or a pause), not on each of mpv's position reports; in between, the wave moves the bar on by the time since the last report. While the window is unfocused or minimized its time stands still too (a seek still shows), so a playing song draws nothing; it catches up when the window comes back.
+- Measured off-screen at 60 Hz: paused in the library about 0 fps; playing 24 fps (about 5% GPU); Now playing while playing 24–29 fps (6–8%), paused 12 fps (3%), unfocused about 1 fps (0.3%) before the seek row stood still too.
 
 Startup:
 

@@ -426,30 +426,60 @@ class _PlayPauseButtonState extends State<PlayPauseButton> {
 
 // ───────────── slow clock ─────────────
 
+/// Whether the window is in use (focused and not minimized). Starts watching the app's lifecycle when first listened
+/// to; whatever moves only to be watched (the slow clock, the seek row's time) stands still while it is false.
+class WindowInUse extends ChangeNotifier {
+  AppLifecycleListener? _lifecycle;
+  bool _value = true;
+
+  bool get value => _value;
+
+  void _watch() {
+    if (_lifecycle != null) return;
+    final s = WidgetsBinding.instance.lifecycleState;
+    _value = s == null || s == AppLifecycleState.resumed;
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (s) {
+        final v = s == AppLifecycleState.resumed;
+        if (v == _value) return;
+        _value = v;
+        notifyListeners();
+      },
+    );
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    _watch();
+    super.addListener(listener);
+  }
+}
+
+final windowInUse = WindowInUse();
+
 /// One 24 fps timer for the slow, endless animations (the travelling seek wave, the drifting Now playing background).
 /// They move about a pixel a step, so this looks nearly the same as every frame; but each step redraws the whole
 /// window (Impeller keeps no cached pictures between frames), and at the display's rate they kept the GPU busy for as
 /// long as a song played or Now playing was open. Sharing one timer puts their steps into the same frames. Runs only
-/// while something listens, and stops while the window is out of use (not focused, or minimized): [elapsed] stands
-/// still meanwhile, so nothing jumps when it comes back.
+/// while something listens, and stops while the window is out of use ([windowInUse]): [elapsed] stands still
+/// meanwhile, so nothing jumps when it comes back.
 class SlowClock extends ChangeNotifier {
   static const step = Duration(milliseconds: 42);
   Timer? _timer;
   final _clock = Stopwatch();
-  AppLifecycleListener? _lifecycle;
-  bool _inUse = true;
+  bool _watching = false;
 
   /// Steps taken so far.
   int tick = 0;
 
   /// The window is focused (as far as this clock knows: it starts watching when first listened to).
-  bool get inUse => _inUse;
+  bool get inUse => windowInUse.value;
 
   /// Time the clock has run.
   Duration get elapsed => _clock.elapsed;
 
   void _sync() {
-    final run = hasListeners && _inUse;
+    final run = hasListeners && inUse;
     if (run && _timer == null) {
       _clock.start();
       _timer = Timer.periodic(step, (_) {
@@ -466,12 +496,10 @@ class SlowClock extends ChangeNotifier {
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    _lifecycle ??= AppLifecycleListener(
-      onStateChange: (s) {
-        _inUse = s == AppLifecycleState.resumed;
-        _sync();
-      },
-    );
+    if (!_watching) {
+      _watching = true;
+      windowInUse.addListener(_sync);
+    }
     _sync();
   }
 
