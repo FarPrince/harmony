@@ -21,7 +21,7 @@ ListView {
     boundsBehavior: Flickable.StopAtBounds
     // the header grows once the page info is in; at the top, stay at the top instead of leaving it above the view
     property real topY: 0
-    onOriginYChanged: { if (contentY === topY) contentY = originY; topY = originY }
+    onOriginYChanged: { if (Math.abs(contentY - topY) < 1) contentY = originY; topY = originY }
     cacheBuffer: 240
     reuseItems: true
     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
@@ -31,6 +31,10 @@ ListView {
     Component.onCompleted: reload()
     onSortKeyChanged: reload()
     onAscChanged: reload()
+    // the page loader keeps this page when only the kind or arg changes (Tracks to Recently played, album to album)
+    onKindChanged: Qt.callLater(restart)
+    onArgChanged: Qt.callLater(restart)
+    function restart() { reload(); contentY = originY } // a new page starts at its top
     Connections { target: Backend; function onRevChanged() { page.reload() } }
 
     header: Column {
@@ -72,6 +76,7 @@ ListView {
         Loader {
             active: page.kind === "artist" || page.kind === "search"
             width: page.width
+            height: active && item ? item.implicitHeight : 0 // an unloaded Loader keeps its last height otherwise
             sourceComponent: Column {
                 width: page.width
                 TileSection {

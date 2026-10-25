@@ -23,7 +23,7 @@ GridView {
     boundsBehavior: Flickable.StopAtBounds
     // the header grows once the page info is in; at the top, stay at the top instead of leaving it above the view
     property real topY: 0
-    onOriginYChanged: { if (contentY === topY) contentY = originY; topY = originY }
+    onOriginYChanged: { if (Math.abs(contentY - topY) < 1) contentY = originY; topY = originY }
     cacheBuffer: 400
     reuseItems: true
     leftMargin: 20
@@ -39,6 +39,9 @@ GridView {
     Component.onCompleted: reload()
     onSortKeyChanged: reload()
     onAscChanged: reload()
+    // the page loader keeps this page when only the kind changes (Albums to Artists)
+    onKindChanged: Qt.callLater(restart)
+    function restart() { reload(); contentY = originY } // a new page starts at its top
     Connections { target: Backend; function onRevChanged() { grid.reload() } }
 
     header: Item {
