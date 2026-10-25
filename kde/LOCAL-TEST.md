@@ -71,13 +71,18 @@ App GPU in % of the gfx engine, and app CPU in % of one core. Each cell is the m
 | E. Playing, another window focused | 0.03 · 2.0 | 0.30 · 2.1 | 0.27 · 2.1 |
 | F. Playing, minimized | 0.00 · 1.8 | 0.00 · 1.3 | 0.00 · 1.2 |
 
-¹ The four steady Qt B samples were 1.80, 1.50, 1.53 and (in a trial run) 1.92. One more sample was 5.95: during it
-the song ended and restarted, which loads a new cover, blurs it again and runs the color transition. That is the
-one-off cost of a track change, not the steady cost.
+¹ The four steady Qt B samples were 1.80, 1.50, 1.53 and (in a trial run) 1.92. One more sample was 5.95. It is not a
+track-change cost: measured second by second, a track change costs one second at about 2% and then nothing extra. It
+is most likely the GPU clock (see Noise).
 
 - **Noise.** The app GPU column is steady: the two runs differ by 0.01–0.8 points, about ±10% at most. Whole-GPU busy
   was 3–10% with no app open, both before and after (desktop only: 6.2 and 10.7; hidden desktop: 8.3, 3.3, 8.4 and
   10.6). It moved with the use of the desktop, not with the app.
+- **GPU clock.** The 780M picks its own clock (800, 1100 or 2700 MHz), and an app's engine time for the same frames
+  is up to about 3× higher at the lowest step. These runs didn't record the clock (`gpu-sample.sh` does now), so
+  single samples can be off by that much. Steady Qt B measured 0.8–0.9% in a later trace and 1.5–1.9% in the
+  benchmark. The ratios between apps held across runs. For exact numbers, fix the clock first (as root:
+  `echo high > /sys/class/drm/card1/device/power_dpm_force_performance_level`, and `auto` afterwards).
 - **Baseline drift.** The hidden-desktop baseline at the end (8.4, 10.6) was a little higher than at the start (8.3,
   3.3). That fits the desktop being in use and doesn't affect the per-app numbers.
 
@@ -147,14 +152,12 @@ Not checked: anything that needs listening or the real desktop. That covers:
 
 ## Remaining bugs and differences, worst first
 
-1. **No `.desktop` file or app ID.** Plasma lists the sleep inhibitor with an empty name. The window icon and the
-   media widget can't match the app to an icon. Packaging is needed (`kde/`, `main.rs`, plus an install step).
-2. **The track-change spike in Now playing** (about 6% of the engine for a 30 s window, against 1.5% steady). It is
-   probably the cover blur being redone and the color transition. Worth profiling with `QSG_RENDER_TIMING=1`
-   (`app.rs` `blurred()`, `qml/np/FrostyBackground.qml`).
+1. ~~No `.desktop` file or app ID~~: fixed in `66b47c7`. The app id is `harmony.rust`, with
+   `kde/packaging/harmony.rust.desktop` and `kde/scripts/install.sh`.
+2. ~~A track-change GPU spike in Now playing~~: not a bug. Traced second by second, a track change costs one second at
+   about 2%. The 5.95% sample came from the GPU clock (see Noise).
 3. **Different UI font.** The Qt port uses the desktop font (Noto Sans on Plasma). Flutter asks for Roboto, then
-   Material's fallbacks, and gets Adwaita Sans here. Arguably the Qt behavior is right for a Plasma app; it's a
-   decision, not a bug.
+   Material's fallbacks, and gets Adwaita Sans here. Kept on purpose: the desktop font is right for a Plasma app.
 4. **Fragile Qt 6.11 patterns.** `qmllint` (Qt 6.11) reports many unresolved types because the module isn't found from
    the build tree. Real problems were found by running, not by lint. More Qt-version issues like the ones above may hide
    in pages no driver opened (the dialogs' edge cases, drag and drop).
@@ -179,8 +182,10 @@ zero cost when nothing moves. In absolute terms, though, the current Flutter bui
 
 **Recommendation: keep the Flutter app, leave it on Impeller, and park the Qt port.**
 
-- **Why not finish the port:** it still lacks Last.fm and several visual features. Running it on a newer Qt turned up
-  five rendering and data bugs that the Qt 6.4 build hid, so it will need that kind of upkeep with every Qt release.
+- **Why not finish the port:** it still lacks Last.fm and several visual features. Running it on Qt 6.11 also turned
+  up rendering and data bugs that the Qt 6.4 build hid. They came from code that relied on behavior Qt never
+  promised (comma expressions as dependencies, layout details), plus a plain reload bug. That isn't a cost of every
+  Qt release: with those idioms gone, Qt 6 keeps its QML API compatible, as KDE's own apps rely on.
 - **Why not Skia:** it saves only 10–20% here, on a renderer Flutter is moving away from.
 - **What would change this:** a power measurement showing that the difference matters for battery life. Two measurements would settle it:
   - The laptop's own power draw (`/sys/class/power_supply/BAT*/power_now`) with each app in A and B.
