@@ -48,6 +48,8 @@ pub struct Player {
     /// The fade on its way: its cancel flag and when it ends.
     fading: Option<(Arc<AtomicBool>, std::time::Instant)>,
     counted_for: Option<usize>,
+    /// Seconds of the current track actually played (seeks and loads not counted), for the play count.
+    listened: f64,
     scrobbled_for: Option<usize>,
     started_at: i64,
     /// Track lengths by library index, for the play-count and crossfade points before mpv knows the length.
@@ -90,6 +92,7 @@ impl Player {
             channels: None,
             fading: None,
             counted_for: None,
+            listened: 0.0,
             scrobbled_for: None,
             started_at: 0,
             length_of,
@@ -380,6 +383,7 @@ impl Player {
         self.players[1 - self.cur].stop();
         self.error = None;
         self.counted_for = None;
+        self.listened = 0.0;
         self.position = start;
         self.duration = (self.length_of)(t);
         self.sample_rate = None;
@@ -430,7 +434,7 @@ impl Player {
             return vec![];
         }
         match e {
-            Event::Position { secs, .. } => self.on_position(secs),
+            Event::Position { secs, jumped } => self.on_position(secs, jumped),
             Event::Duration(d) => {
                 if d > 0.0 {
                     self.duration = d;
@@ -463,7 +467,10 @@ impl Player {
         }
     }
 
-    fn on_position(&mut self, secs: f64) -> Vec<Effect> {
+    fn on_position(&mut self, secs: f64, jumped: bool) -> Vec<Effect> {
+        if !jumped && !self.paused && secs > self.position {
+            self.listened += secs - self.position;
+        }
         self.position = secs;
         if self
             .fading
@@ -487,8 +494,8 @@ impl Player {
             self.scrobbled_for = Some(t);
             out.push(Effect::Scrobble(t, self.started_at));
         }
-        if self.counted_for != Some(t) && (secs > 30.0 || (dur >= 1.0 && secs.floor() > dur / 2.0))
-        {
+        // a play counts once three quarters of the track have been heard
+        if self.counted_for != Some(t) && dur >= 1.0 && self.listened >= dur * 0.75 {
             self.counted_for = Some(t);
             out.push(Effect::CountPlay(t));
         }
@@ -516,6 +523,7 @@ impl Player {
         self.q.pos = i as i64;
         let t = self.q.items[i];
         self.counted_for = None;
+        self.listened = 0.0;
         to.set_volume(0.0);
         self.rate_pitch(&to);
         self.audio_props(&to);
