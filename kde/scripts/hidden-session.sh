@@ -3,7 +3,8 @@
 # Xwayland, inside a private D-Bus session and with its own config folder, so it can neither take over your global
 # shortcuts nor write to your kwinrc. Writes the session's environment to $ENV_FILE for other shells to source:
 #   kde/scripts/hidden-session.sh /tmp/hq.env &      then   . /tmp/hq.env; harmony-kde --size 1920x1080 &
-# Stop it with: . ENV_FILE; kill $HIDDEN_KWIN_PID   (the private bus and its helpers then stop too, scripts/with-private-bus.sh)
+# Stop it with: kill $(sed -n "s/.*HIDDEN_KWIN_PID=//p" ENV_FILE)   (the private bus and its helpers then stop too, and
+# so does any shell that sourced ENV_FILE, since it carries the bus address: stop it from a shell that did not)
 set -euo pipefail
 ENV_FILE="${1:?usage: $0 ENV_FILE}"
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
