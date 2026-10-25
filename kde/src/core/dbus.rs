@@ -82,7 +82,7 @@ impl Root {
     }
     #[zbus(property)]
     fn desktop_entry(&self) -> String {
-        "harmony".into()
+        "harmony.rust".into() // packaging/harmony.rust.desktop
     }
     #[zbus(property)]
     fn supported_uri_schemes(&self) -> Vec<String> {

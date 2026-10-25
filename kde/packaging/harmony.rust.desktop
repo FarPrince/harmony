@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harmony (Qt)
+Comment=Music player
+Exec=@INSTALL_DIR@/harmony-kde
+Icon=harmony
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;Qt;KDE;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/mp4;audio/x-wav;
+StartupWMClass=harmony.rust

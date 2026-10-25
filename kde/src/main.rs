@@ -16,6 +16,8 @@ fn main() {
         a.as_mut().set_application_name(&QString::from("Harmony"));
         a.as_mut().set_organization_name(&QString::from("Harmony"));
     }
+    // the Wayland app id: Plasma finds the window's name and icon in the desktop file of this name
+    QGuiApplication::set_desktop_file_name(&QString::from("harmony.rust"));
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // Qt before 6.5 does not look for QML modules in the resources by itself
