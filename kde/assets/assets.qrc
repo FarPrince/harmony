@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/harmony">
+        <file>MaterialIcons-Regular.otf</file>
+        <file alias="rounded.frag.qsb">../shaders/rounded.frag.qsb</file>
+        <file alias="frosty.frag.qsb">../shaders/frosty.frag.qsb</file>
+    </qresource>
+</RCC>

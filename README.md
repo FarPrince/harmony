@@ -4,6 +4,8 @@ A local music player for the Linux desktop, written in Flutter/Dart. It is model
 
 Playback uses libmpv (`media_kit`), tags are read with `audio_metadata_reader`, and your library is stored as JSON in `~/.local/share/harmony`.
 
+An experimental port of the UI to Qt Quick, with a Rust core, is in [`kde/`](kde/README.md). It shares the data folder with this app.
+
 ## Install
 
 **RPM (Fedora, x86_64)** — download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it:

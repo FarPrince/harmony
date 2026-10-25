@@ -1,0 +1,90 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import Harmony
+
+// A popup menu in the Expressive look: a large-cornered surface, 48 px rows, an icon and a label per row.
+// Use [openAt] for a right click (to the pointer's right on the left half of the window, else its left) and
+// [openUnder] for a button (right edges level, growing left; above it when there is no room below).
+Menu {
+    id: m
+    property QtObject cs: Theme.lib
+    /// [{label, icon, checked, action}]; a null entry is a separator.
+    property var entries: []
+    signal picked(var action)
+    padding: 8
+    implicitWidth: 260
+    modal: false
+    dim: false
+
+    function openAt(item, x, y) {
+        const win = item.Window.window
+        const p = item.mapToItem(null, x, y)
+        const right = p.x < (win ? win.width : 1000) / 2
+        m.popup(item, right ? x : x - m.implicitWidth, y)
+    }
+    function openUnder(item) {
+        const p = item.mapToItem(null, 0, item.height)
+        const win = item.Window.window
+        const below = !win || p.y + m.implicitHeight < win.height - 8
+        m.popup(item, item.width - m.implicitWidth, below ? item.height : -m.implicitHeight)
+    }
+
+    background: Rectangle {
+        implicitWidth: m.implicitWidth
+        radius: Theme.lgPlus
+        color: m.cs.surfaceContainerHigh
+        border.width: 1
+        border.color: Theme.alpha(m.cs.outlineVariant, 0.35)
+    }
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastEffects } }
+    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 90 } }
+
+    Instantiator {
+        model: m.entries
+        delegate: MenuItem {
+            id: it
+            required property var modelData
+            enabled: modelData !== null && modelData.enabled !== false
+            height: modelData === null ? 9 : 48
+            text: modelData ? modelData.label : ""
+            onTriggered: if (modelData) m.picked(modelData.action)
+            contentItem: Item {
+                Rectangle {
+                    visible: it.modelData === null
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    height: 1
+                    color: Theme.alpha(m.cs.outlineVariant, 0.5)
+                }
+                Row {
+                    visible: it.modelData !== null
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 14
+                    leftPadding: 4
+                    Icon {
+                        icon: it.modelData && it.modelData.checked !== undefined
+                              ? (it.modelData.checked ? Icons.check : "")
+                              : (it.modelData ? it.modelData.icon || "" : "")
+                        size: 20
+                        color: m.cs.fgSurfaceVariant
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: it.text
+                        color: m.cs.fgSurface
+                        opacity: it.enabled ? 1 : 0.38
+                        font.pixelSize: Theme.labelLarge
+                        font.weight: Font.Medium
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+            }
+            background: Rectangle {
+                radius: Theme.md
+                color: it.highlighted && it.modelData !== null ? Theme.alpha(m.cs.fgSurface, 0.08) : "transparent"
+            }
+        }
+        onObjectAdded: (i, o) => m.insertItem(i, o)
+        onObjectRemoved: (i, o) => m.removeItem(o)
+    }
+}

@@ -1,0 +1,71 @@
+pragma Singleton
+import QtQuick
+
+// Material 3 Expressive for Harmony: the colors (the library's scheme, Now playing's dark one, and the play bar's
+// blend of the two), the shape scale, the type scale, motion and the settings.
+QtObject {
+    id: theme
+    /// The Backend singleton, set by the window (a singleton of this module importing the module would be a cycle).
+    property QtObject backend: null
+
+    readonly property Scheme lib: Scheme { json: theme.backend ? theme.backend.scheme : "" }
+    readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : "" }
+    /// The play bar belongs to both worlds: its colors blend from the library theme to the Now playing one.
+    readonly property Scheme bar: Scheme { from: theme.lib; to: theme.np; t: theme.npProgress }
+    /// 0 = library, 1 = Now playing; set by the window while it animates between the two.
+    property real npProgress: 0
+
+    // ── settings (config.json, shared with the Flutter app) ──
+    readonly property var cfg: !theme.backend || theme.backend.cfg === "" ? ({}) : JSON.parse(theme.backend.cfg)
+    function get(k, d) {
+        const v = cfg[k]
+        return v === undefined || v === null ? d : v
+    }
+    function set(k, v) { theme.backend.writeCfg(k, JSON.stringify(v === undefined ? null : v)) }
+
+    // ── shapes (dp) ──
+    readonly property real xs: 4
+    readonly property real sm: 8
+    readonly property real md: 12
+    readonly property real lg: 16
+    readonly property real lgPlus: 20
+    readonly property real xl: 28
+    readonly property real xlPlus: 32
+    readonly property real xxl: 48
+
+    // ── motion: Expressive springs, as durations and an overshooting ease (the spatial ones) ──
+    readonly property int fastSpatial: 333
+    readonly property int spatial: 383
+    readonly property int slowSpatial: 529
+    readonly property int fastEffects: 125
+    readonly property int effects: 196
+    readonly property int slowEffects: 275
+    readonly property real fastOvershoot: 1.6
+    readonly property real overshoot: 0.6
+
+    // ── type (Material 3 sizes, emphasized weights) ──
+    readonly property int displaySmall: 36
+    readonly property int headlineSmall: 24
+    readonly property int titleLarge: 22
+    readonly property int titleMedium: 16
+    readonly property int titleSmall: 14
+    readonly property int body: 14
+    readonly property int bodySmall: 12
+    readonly property int labelLarge: 14
+    readonly property int labelSmall: 11
+
+    readonly property FontLoader iconLoader: FontLoader { source: "qrc:/harmony/MaterialIcons-Regular.otf" }
+    readonly property string iconFont: iconLoader.name
+
+    function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+    function mix(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t) }
+
+    function fmtTime(sec) {
+        const s = isFinite(sec) && sec > 0 ? Math.floor(sec) : 0
+        const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60
+        const rr = (r < 10 ? "0" : "") + r
+        return h > 0 ? h + ":" + (m < 10 ? "0" : "") + m + ":" + rr : m + ":" + rr
+    }
+
+    function count(word, n) { return n + " " + word + (n === 1 ? "" : "s") }
+}

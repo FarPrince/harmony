@@ -1,0 +1,383 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls.Basic
+import Harmony
+
+// The window: the sidebar and the page, Now playing over them (it fades in over the whole area above the play bar,
+// the sidebar sliding away), the play bar below both, and the menus, panels and dialogs.
+ApplicationWindow {
+    id: win
+    width: 1280
+    height: 820
+    minimumWidth: 640
+    minimumHeight: 520
+    visible: true
+    title: "Harmony"
+    color: Theme.lib.surface
+
+    readonly property bool wide: width > 900
+    readonly property bool np: Nav.npOpen && Backend.hasTrack
+    readonly property bool inUse: active && visibility !== Window.Minimized
+
+    SystemPalette { id: sys; colorGroup: SystemPalette.Active }
+    Component.onCompleted: {
+        Theme.backend = Backend
+        Backend.init()
+        Backend.setSystemDark(sys.window.hslLightness < 0.5)
+        Backend.setWindowInUse(inUse)
+        const size = Qt.application.arguments.indexOf("--size")
+        if (size > 0) {
+            const wh = Qt.application.arguments[size + 1].split("x")
+            win.width = Number(wh[0]); win.height = Number(wh[1])
+        }
+    }
+    onInUseChanged: Backend.setWindowInUse(inUse)
+    Connections {
+        target: sys
+        function onPaletteChanged() { Backend.setSystemDark(sys.window.hslLightness < 0.5) }
+    }
+    Connections {
+        target: Backend
+        function onRaiseRevChanged() { win.show(); win.raise(); win.requestActivate() }
+        function onQuittingChanged() { if (Backend.quitting) win.close() }
+        function onToastRevChanged() { toast.show(Backend.toastText) }
+        function onHasTrackChanged() { if (!Backend.hasTrack) Nav.npOpen = false }
+    }
+    onClosing: Backend.flush()
+
+    // 0 = library, 1 = Now playing: everything that cross-fades between the two hangs off this one value.
+    property real npT: np ? 1 : 0
+    Behavior on npT { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+    onNpTChanged: { Nav.npProgress = npT; Theme.npProgress = npT }
+
+    // ── Now playing's background, under everything ──
+    Loader {
+        anchors.fill: parent
+        active: win.npT > 0
+        visible: win.npT > 0
+        opacity: win.npT
+        sourceComponent: Theme.get("np.background", "frosty") === "gradient" ? gradientBg : frostyBg
+    }
+    Component { id: frostyBg; FrostyBackground { running: win.np } }
+    Component {
+        id: gradientBg
+        Rectangle {
+            color: Theme.lib.surface
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Theme.alpha(Theme.lib.primary, .28) }
+                    GradientStop { position: 0.7; color: "transparent" }
+                }
+            }
+        }
+    }
+
+    Item {
+        id: body
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: bar.top
+
+        // the library: the sidebar slides away in the first part of the transition, the page fades
+        Sidebar {
+            id: sidebar
+            height: parent.height
+            extended: win.wide && !Theme.get("sidebarCollapsed", false)
+            x: -width * Math.min(1, win.npT / .7)
+            visible: win.npT < 1
+        }
+        Item {
+            id: library
+            anchors.left: sidebar.right
+            anchors.leftMargin: sidebar.x
+            anchors.right: parent.right
+            height: parent.height
+            opacity: 1 - win.npT
+            visible: win.npT < 1
+            enabled: !win.np
+
+            // top bar: back, forward, search, the scan's progress
+            Row {
+                id: topBar
+                x: 16
+                y: 12
+                height: 52
+                spacing: 8
+                IconButton {
+                    visible: Nav.stack.length > 1
+                    tonal: true; icon: Icons.arrowBack; tip: "Back"; w: 44; h: 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: Nav.back()
+                }
+                IconButton {
+                    visible: Nav.canGoForward
+                    tonal: true; icon: Icons.arrowForward; tip: "Forward (Ctrl+→)"; w: 44; h: 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: Nav.historyForward()
+                }
+                TextField {
+                    id: search
+                    width: Math.min(560, library.width - 32 - (Nav.stack.length > 1 ? 52 : 0) - (Nav.canGoForward ? 52 : 0) - (Backend.scanning ? 160 : 0))
+                    height: 52
+                    anchors.verticalCenter: parent.verticalCenter
+                    placeholderText: "Search tracks, albums, artists"
+                    placeholderTextColor: Theme.lib.fgSurfaceVariant
+                    color: Theme.lib.fgSurface
+                    font.pixelSize: Theme.body + 2
+                    leftPadding: 52
+                    rightPadding: 44
+                    selectByMouse: true
+                    onTextEdited: Nav.search(text)
+                    Keys.onEscapePressed: { focus = false; library.forceActiveFocus() }
+                    background: Rectangle {
+                        radius: height / 2
+                        color: Theme.lib.surfaceContainerHigh
+                        border.width: search.activeFocus ? 2 : 0
+                        border.color: Theme.lib.primary
+                    }
+                    Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; icon: Icons.search; color: Theme.lib.fgSurfaceVariant }
+                    IconButton {
+                        visible: search.text !== ""
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: Icons.close
+                        onClicked: { search.text = ""; Nav.search("") }
+                    }
+                    Connections {
+                        target: Nav
+                        function onStackChanged() { if (Nav.dest.kind !== "search" && search.text !== "") search.text = "" }
+                    }
+                }
+                Row {
+                    visible: Backend.scanning
+                    spacing: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    Item { width: 8; height: 1 }
+                    LoadingShape { size: 30 }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Backend.scanTotal === 0 ? "Scanning…" : Backend.scanDone + " / " + Backend.scanTotal
+                        color: Theme.lib.fgSurfaceVariant
+                    }
+                }
+            }
+
+            // the page; a new one fades in and slides up a little
+            Loader {
+                id: pageLoader
+                anchors.top: topBar.bottom
+                anchors.topMargin: 4
+                width: parent.width
+                height: parent.height - y
+                readonly property var dest: Nav.dest
+                sourceComponent: {
+                    switch (dest.kind) {
+                    case "albums": case "artists": case "genres": return gridPage
+                    case "settings": return settingsPage
+                    default: return trackPage
+                    }
+                }
+                onDestChanged: { appear.restart() }
+                ParallelAnimation {
+                    id: appear
+                    NumberAnimation { target: pageLoader.item; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: pageLoader.item; property: "y"; from: pageLoader.height * .025; to: 0; duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
+                }
+            }
+            Component { id: trackPage; TrackPage { kind: pageLoader.dest.kind; arg: pageLoader.dest.arg } }
+            Component { id: gridPage; GridPage { kind: pageLoader.dest.kind } }
+            Component { id: settingsPage; SettingsPage {} }
+
+            SelectionBar {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8
+            }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: Backend.hasTrack && win.npT > 0
+            visible: win.npT > 0
+            opacity: win.npT
+            enabled: win.np
+            sourceComponent: NowPlaying {}
+        }
+    }
+
+    PlayerBar {
+        id: bar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        onOpenAudioInfo: win.showAudioInfo()
+        onOpenAudioPanel: (item) => audioPanel.openOver(item)
+        onOpenLyricsPanel: (item) => lyricsPanel.openOver(item)
+    }
+
+    Toast {
+        id: toast
+        x: 24
+        y: win.height - bar.height - height - 8
+    }
+
+    // ── menus, panels, dialogs ──
+    AudioPanel { id: audioPanel; cs: Theme.bar }
+    LyricsPanel { id: lyricsPanel; cs: Theme.bar; onEditLyrics: lyricsEditor.edit(Backend.curIndex) }
+    InfoDialog { id: infoDialog }
+    TagEditor { id: tagEditor }
+    LyricsEditor { id: lyricsEditor }
+
+    function showAudioInfo() {
+        const d = JSON.parse(Backend.audioDetails())
+        const t = Backend.hasTrack ? JSON.parse(Backend.trackInfo(Backend.curIndex)) : {}
+        const rows = []
+        if (t.title) rows.push(["Track", t.title + " — " + t.artist])
+        if (t.format) rows.push(["Format", t.format + (t.bitrate ? " · " + Math.round(t.bitrate / 1000) + " kb/s" : "")])
+        rows.push(["Decoder", d["audio-codec"] || d["audio-codec-name"] || "—"])
+        rows.push(["Container", d["current-demuxer"] || "—"])
+        rows.push(["Track", [d["audio-params/samplerate"] ? d["audio-params/samplerate"] + " Hz" : "", d["audio-params/format"], d["audio-params/hr-channels"]].filter(x => x).join(" · ") || "—"])
+        rows.push(["Output", [d["audio-out-params/samplerate"] ? d["audio-out-params/samplerate"] + " Hz" : "", d["audio-out-params/format"], d["audio-out-params/hr-channels"]].filter(x => x).join(" · ") || "—"])
+        rows.push(["Output device", (d["current-ao"] || "") + (d["audio-device"] && d["audio-device"] !== "auto" ? " · " + d["audio-device"] : " · System default")])
+        rows.push(["Volume", Backend.muted ? "Muted" : Math.round(Backend.volume * 100) + "%" + (Backend.boost > 100 ? " · boost " + Backend.boost + "%" : "")])
+        infoDialog.cs = Nav.npOpen ? Theme.np : Theme.lib
+        infoDialog.title = "Audio info"
+        infoDialog.rows = rows
+        infoDialog.open()
+    }
+    function showTrackInfo(track) {
+        const t = JSON.parse(Backend.trackInfo(track))
+        const rows = [["Title", t.title], ["Artist", t.artist], ["Album", t.album], ["Album artist", t.albumArtist], ["Genre", t.genre]]
+        if (t.year) rows.push(["Year", String(t.year)])
+        if (t.trackNo) rows.push(["Track", String(t.trackNo) + (t.discNo ? " · disc " + t.discNo : "")])
+        rows.push(["Length", t.time])
+        rows.push(["Format", t.format + (t.bitrate ? " · " + Math.round(t.bitrate / 1000) + " kb/s" : "") + (t.sampleRate ? " · " + (t.sampleRate / 1000) + " kHz" : "")])
+        rows.push(["Plays", String(t.plays)])
+        rows.push(["Lyrics", t.lyricsSource === "tag" ? "From the tags" : t.lyricsSource ? t.lyricsSource : "None"])
+        rows.push(["Path", t.path])
+        infoDialog.cs = Theme.lib
+        infoDialog.title = "Track info"
+        infoDialog.rows = rows
+        infoDialog.open()
+    }
+
+    HMenu {
+        id: trackMenu
+        property int track: -1
+        property var list: null
+        property int row: 0
+        property var info: ({})
+        entries: [
+            { label: "Play", icon: Icons.playArrow, action: "play" },
+            { label: "Play next", icon: Icons.queuePlayNext, action: "next" },
+            { label: "Add to queue", icon: Icons.queueMusic, action: "queue" },
+            null,
+            { label: "Go to album", icon: Icons.album, action: "album" },
+        ].concat((trackMenu.info.artists || []).map(a => ({ label: "Go to " + a, icon: Icons.person, action: "artist:" + a })))
+         .concat([
+            { label: "Go to genre", icon: Icons.sell, action: "genre" },
+            null,
+            { label: "Edit tags", icon: Icons.edit, action: "tags" },
+            { label: "Edit lyrics", icon: Icons.lyrics, action: "lyrics" },
+            { label: "Track info", icon: Icons.infoOutline, action: "info" },
+            { label: "Select", icon: Icons.checkCircleOutline, action: "select" },
+        ])
+        onPicked: (a) => {
+            const one = JSON.stringify([trackMenu.track])
+            if (a === "play") Nav.act("playFrom", trackMenu.list ? trackMenu.list.ids : one, trackMenu.list ? trackMenu.row : 0)
+            else if (a === "next") Nav.act("next", one, 0)
+            else if (a === "queue") Nav.act("queue", one, 0)
+            else if (a === "album") Nav.go("album", trackMenu.info.albumKey)
+            else if (a.startsWith("artist:")) Nav.go("artist", a.slice(7))
+            else if (a === "genre") Nav.go("genre", trackMenu.info.genre)
+            else if (a === "tags") tagEditor.edit([trackMenu.track], false)
+            else if (a === "lyrics") lyricsEditor.edit(trackMenu.track)
+            else if (a === "info") win.showTrackInfo(trackMenu.track)
+            else if (a === "select") Nav.toggleSelected({ kind: "track", key: String(trackMenu.track), label: trackMenu.info.title }, trackMenu.list, trackMenu.row)
+        }
+    }
+    HMenu {
+        id: selMenu
+        entries: [
+            { label: "Play", icon: Icons.playArrow, action: "play" },
+            { label: "Shuffle", icon: Icons.shuffle, action: "shuffle" },
+            { label: "Play next", icon: Icons.queuePlayNext, action: "next" },
+            { label: "Add to queue", icon: Icons.queueMusic, action: "queue" },
+            null,
+            { label: "Clear selection", icon: Icons.close, action: "clear" },
+        ]
+        onPicked: (a) => {
+            if (a !== "clear") Nav.act(a, Nav.selectionTracks(), 0)
+            Nav.clearSelection()
+        }
+    }
+    HMenu {
+        id: tileMenu
+        property string kind: ""
+        property string key: ""
+        entries: [
+            { label: "Play", icon: Icons.playArrow, action: "play" },
+            { label: "Shuffle", icon: Icons.shuffle, action: "shuffle" },
+            { label: "Play next", icon: Icons.queuePlayNext, action: "next" },
+            { label: "Add to queue", icon: Icons.queueMusic, action: "queue" },
+            null,
+            { label: "Select", icon: Icons.checkCircleOutline, action: "select" },
+        ].concat(tileMenu.kind === "album" ? [{ label: "Edit album tags", icon: Icons.edit, action: "tags" }] : [])
+        onPicked: (a) => {
+            const ids = Backend.tracksOf(JSON.stringify([{ kind: tileMenu.kind, key: tileMenu.key }]))
+            if (a === "select") Nav.toggleSelected({ kind: tileMenu.kind, key: tileMenu.key, label: "" }, null, -1)
+            else if (a === "tags") win.editAlbum(tileMenu.key)
+            else Nav.act(a, ids, 0)
+        }
+    }
+    function editAlbum(key) {
+        const ids = JSON.parse(Backend.tracksOf(JSON.stringify([{ kind: "album", key: key }])))
+        if (ids.length) tagEditor.edit(ids, true)
+    }
+    Connections {
+        target: Nav
+        function onTrackMenuRequested(item, x, y, atPointer, track, list, row) {
+            if (Nav.selecting && Nav.isSelected("track", String(track))) {
+                atPointer ? selMenu.openAt(item, x, y) : selMenu.openUnder(item)
+                return
+            }
+            trackMenu.track = track
+            trackMenu.list = list
+            trackMenu.row = row
+            trackMenu.info = JSON.parse(Backend.trackInfo(track))
+            atPointer ? trackMenu.openAt(item, x, y) : trackMenu.openUnder(item)
+        }
+        function onTileMenuRequested(item, x, y, kind, key) {
+            if (Nav.selecting && Nav.isSelected(kind, key)) { selMenu.openAt(item, x, y); return }
+            tileMenu.kind = kind
+            tileMenu.key = key
+            tileMenu.openAt(item, x, y)
+        }
+        function onEditAlbumRequested(key) { win.editAlbum(key) }
+        function onDialogRequested(name, arg) { if (name === "audioInfo") win.showAudioInfo() }
+    }
+
+    // ── keyboard shortcuts (typing in a field never triggers them: the field takes its keys first) ──
+    readonly property bool dialogOpen: infoDialog.opened || tagEditor.opened || lyricsEditor.opened
+    Shortcut { sequence: "Space"; enabled: !win.dialogOpen; onActivated: Backend.toggle() }
+    Shortcut { sequence: "Right"; enabled: !win.dialogOpen; onActivated: Backend.seekBy(5) }
+    Shortcut { sequence: "Left"; enabled: !win.dialogOpen; onActivated: Backend.seekBy(-5) }
+    Shortcut { sequence: "Shift+Right"; enabled: !win.dialogOpen; onActivated: Backend.next() }
+    Shortcut { sequence: "Shift+Left"; enabled: !win.dialogOpen; onActivated: Backend.prev() }
+    Shortcut { sequence: "Up"; enabled: !win.dialogOpen; onActivated: Backend.setVolumeTo(Backend.volume + .05) }
+    Shortcut { sequence: "Down"; enabled: !win.dialogOpen; onActivated: Backend.setVolumeTo(Backend.volume - .05) }
+    Shortcut { sequence: "M"; enabled: !win.dialogOpen; onActivated: Backend.toggleMute() }
+    Shortcut { sequence: "S"; enabled: !win.dialogOpen; onActivated: Backend.setShuffleOn(!Backend.shuffle) }
+    Shortcut { sequence: "R"; enabled: !win.dialogOpen; onActivated: Backend.cycleRepeat() }
+    Shortcut { sequence: "L"; enabled: !win.dialogOpen; onActivated: Nav.openNowPlaying("lyrics") }
+    Shortcut { sequence: "Q"; enabled: !win.dialogOpen; onActivated: Nav.openNowPlaying("queue") }
+    Shortcut { sequence: "B"; enabled: !win.dialogOpen; onActivated: Theme.set("sidebarCollapsed", !Theme.get("sidebarCollapsed", false)) }
+    Shortcut { sequences: ["/", "Ctrl+F"]; enabled: !win.dialogOpen; onActivated: { Nav.npOpen = false; search.forceActiveFocus(); search.selectAll() } }
+    Shortcut { sequence: "Ctrl+Right"; enabled: !win.dialogOpen; onActivated: Nav.historyForward() }
+    Shortcut { sequence: "Ctrl+Left"; enabled: !win.dialogOpen; onActivated: Nav.historyBack() }
+    Shortcut { sequence: "Esc"; enabled: !win.dialogOpen; onActivated: (Nav.selecting && !Nav.npOpen) ? Nav.clearSelection() : Nav.back() }
+}

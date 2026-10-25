@@ -1,0 +1,140 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import Harmony
+
+// Synced lyrics. Every line is laid out once, at the large size, and the others are scaled down (never re-flowed),
+// so a line keeps its wrapping while it grows or shrinks. The current line's text sits a third of the way down; the
+// view glides there with the same duration and curve as the scaling. Lines fade toward the top and bottom edges.
+Item {
+    id: pane
+    property QtObject cs: Theme.np
+    readonly property real small: Theme.get("np.lyricsSmall", 28)
+    readonly property real big: Theme.get("np.lyricsBig", 64)
+    readonly property real s: Math.max(0.05, Math.min(1, small / big))
+    readonly property string align: Theme.get("np.align", "start")
+    readonly property string family: Theme.get("np.font", "") || ""
+    readonly property var times: Backend.lyricsTimes === "" ? [] : JSON.parse(Backend.lyricsTimes)
+    readonly property int active: Backend.lyricLine
+    readonly property bool synced: Backend.lyricsSynced
+    readonly property int hAlign: align === "center" ? Text.AlignHCenter : align === "end" ? Text.AlignRight : Text.AlignLeft
+    readonly property int origin: align === "center" ? Item.Top : align === "end" ? Item.TopRight : Item.TopLeft
+    readonly property real anchorY: height / 3
+    readonly property bool animate: Backend.windowActive
+    property real userUntil: 0
+
+    EmptyState {
+        anchors.fill: parent
+        visible: !Backend.hasLyrics || Backend.lyricsLines.length === 0
+        cs: pane.cs
+        icon: Icons.lyrics
+        title: "No lyrics found for this track."
+    }
+
+    function fade(y) {
+        // eased (smoothstep) over 22% of the height at each edge
+        const f = pane.height * .22
+        let a = 1
+        if (y < f) a = Math.max(0, y / f)
+        else if (y > pane.height - f) a = Math.max(0, (pane.height - y) / f)
+        return a * a * (3 - 2 * a)
+    }
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        visible: Backend.hasLyrics && Backend.lyricsLines.length > 0
+        clip: true
+        contentWidth: width
+        contentHeight: col.height
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        ScrollBar.vertical: ScrollBar { width: 6; policy: flick.moving ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        onMovementStarted: pane.userUntil = Date.now() + 3000
+        onMovementEnded: pane.userUntil = Date.now() + 3000
+
+        Column {
+            id: col
+            width: flick.width
+            topPadding: pane.synced ? pane.anchorY - 8 : 8
+            bottomPadding: pane.synced ? pane.height - pane.anchorY : 8
+            Repeater {
+                id: lines
+                model: Backend.lyricsLines
+                delegate: Item {
+                    id: line
+                    required property string modelData
+                    required property int index
+                    readonly property bool current: pane.synced && index === pane.active
+                    property real sc: !pane.synced ? 1 : current ? 1 : pane.s
+                    Behavior on sc { enabled: pane.animate; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                    readonly property real naturalH: text.implicitHeight
+                    width: col.width
+                    height: naturalH * sc + 16
+                    opacity: pane.fade(y + col.y - flick.contentY + height / 2)
+                    Text {
+                        id: text
+                        y: 8
+                        width: line.width
+                        text: line.modelData === "" ? " " : line.modelData
+                        wrapMode: Text.Wrap
+                        horizontalAlignment: pane.hAlign
+                        font.pixelSize: pane.synced ? pane.big : pane.small
+                        font.family: pane.family === "" ? Qt.application.font.family : pane.family
+                        font.weight: pane.synced ? Font.Bold : Font.Medium
+                        lineHeight: 1.25
+                        scale: line.sc
+                        transformOrigin: pane.origin
+                        color: !pane.synced ? pane.cs.fgSurfaceVariant
+                               : line.current ? pane.cs.fgSurface
+                               : line.index < pane.active ? pane.cs.fgSurfaceVariant : Theme.alpha(pane.cs.fgSurfaceVariant, .5)
+                        Behavior on color { enabled: pane.animate; ColorAnimation { duration: 320 } }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.lgPlus
+                        color: pane.cs.fgSurface
+                        opacity: lma.containsMouse && pane.synced ? .06 : 0
+                    }
+                    MouseArea {
+                        id: lma
+                        anchors.fill: parent
+                        hoverEnabled: pane.synced
+                        enabled: pane.synced
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Backend.seek(pane.times[line.index])
+                    }
+                }
+            }
+        }
+
+        NumberAnimation { id: glide; target: flick; property: "contentY"; duration: 320; easing.type: Easing.OutCubic }
+    }
+
+    /// The offset that puts the current line's text at the anchor once the scaling has finished.
+    function target() {
+        if (!synced || active < 0) return 0
+        let above = 0
+        for (let j = 0; j < active && j < lines.count; j++) {
+            const it = lines.itemAt(j)
+            if (it) above += it.naturalH * s + 16
+        }
+        return Math.max(0, Math.min(above, flick.contentHeight - flick.height))
+    }
+    function follow(len) {
+        if (Date.now() < userUntil) { backTimer.restart(); return }
+        const to = target()
+        glide.stop()
+        if (!animate) { flick.contentY = to; return }
+        glide.duration = len || 320
+        glide.to = to
+        glide.start()
+    }
+    Timer { id: backTimer; interval: 3100; onTriggered: pane.follow(650) }
+    onActiveChanged: Qt.callLater(follow)
+    onHeightChanged: Qt.callLater(() => { flick.contentY = target() })
+    Connections {
+        target: Backend
+        function onLyricsLinesChanged() { Qt.callLater(() => { flick.contentY = pane.target() }) }
+    }
+    Component.onCompleted: Qt.callLater(() => { flick.contentY = target() })
+}

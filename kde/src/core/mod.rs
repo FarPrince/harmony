@@ -1,0 +1,10 @@
+pub mod dbus;
+pub mod library;
+pub mod lrc;
+pub mod lyrics_match;
+pub mod model;
+pub mod mpv;
+pub mod palette;
+pub mod player;
+pub mod queue;
+pub mod store;

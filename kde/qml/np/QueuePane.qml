@@ -1,0 +1,152 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import Harmony
+
+// The queue: the playing row's top sits where the lyrics keep the current line, a third of the way down; rows fade
+// toward the edges; drag a row by its handle to move it. Clear queue sits in the top-right corner.
+Item {
+    id: pane
+    property QtObject cs: Theme.np
+    readonly property real rowExtent: 72
+    readonly property real anchorY: height / 3
+
+    QueueList { id: q }
+    Component.onCompleted: { q.reload(); Qt.callLater(() => scrollTo(true)) }
+    Connections {
+        target: Backend
+        function onQueueRevChanged() { q.reload() }
+        function onQueuePosChanged() { pane.scrollTo(false) }
+    }
+
+    function fade(y) {
+        const f = height * .22
+        let a = 1
+        if (y < f) a = Math.max(0, y / f)
+        else if (y > height - f) a = Math.max(0, (height - y) / f)
+        return a * a * (3 - 2 * a)
+    }
+    function scrollTo(jump) {
+        const i = Backend.queuePos
+        if (i < 0) return
+        const to = Math.max(0, Math.min(i * rowExtent, list.contentHeight - list.height + list.topMargin + list.bottomMargin))
+        scroller.stop()
+        if (jump || !Backend.windowActive) list.contentY = to - list.topMargin
+        else { scroller.to = to - list.topMargin; scroller.start() }
+    }
+
+    EmptyState {
+        anchors.fill: parent
+        visible: q.count === 0
+        cs: pane.cs
+        icon: Icons.queueMusic
+        title: "The queue is empty."
+    }
+
+    ListView {
+        id: list
+        anchors.fill: parent
+        visible: q.count > 0
+        clip: true
+        model: q
+        topMargin: pane.anchorY - 2
+        bottomMargin: pane.height - pane.anchorY
+        boundsBehavior: Flickable.StopAtBounds
+        cacheBuffer: 300
+        ScrollBar.vertical: ScrollBar { width: 6; policy: list.moving ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        NumberAnimation { id: scroller; target: list; property: "contentY"; duration: 450; easing.type: Easing.OutCubic }
+        readonly property real numWidth: numMetrics.width + 1
+        TextMetrics { id: numMetrics; font.pixelSize: 12; text: String(q.count) }
+
+        delegate: Item {
+            id: row
+            required property int index
+            required property int track
+            required property string title
+            required property string artist
+            required property string time
+            readonly property bool cur: index === Backend.queuePos
+            readonly property color fg: cur ? pane.cs.fgSecondaryContainer : pane.cs.fgSurface
+            readonly property color dim: cur ? Theme.alpha(pane.cs.fgSecondaryContainer, .75) : pane.cs.fgSurfaceVariant
+            width: list.width
+            height: pane.rowExtent
+            z: handle.drag.active ? 10 : 0
+            opacity: handle.drag.active ? 1 : pane.fade(y - list.contentY + height / 2)
+
+            Item {
+                id: body
+                width: row.width
+                height: row.height
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.topMargin: 2
+                    anchors.bottomMargin: 2
+                    radius: Theme.lgPlus
+                    color: row.cur ? pane.cs.secondaryContainer : handle.drag.active ? pane.cs.surfaceContainerHigh : "transparent"
+                    StateLayer { tint: row.fg; hovered: rma.containsMouse; pressed: rma.pressed }
+                }
+                MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true; onClicked: Backend.playQueueIndex(row.index) }
+                Row {
+                    x: 12
+                    width: parent.width - 16
+                    height: parent.height
+                    Icon {
+                        icon: Icons.dragIndicator
+                        size: 18
+                        color: row.dim
+                        anchors.verticalCenter: parent.verticalCenter
+                        MouseArea {
+                            id: handle
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            cursorShape: Qt.SizeVerCursor
+                            drag.target: body
+                            drag.axis: Drag.YAxis
+                            onReleased: {
+                                const to = Math.max(0, Math.min(q.count - 1, row.index + Math.round(body.y / pane.rowExtent)))
+                                body.y = 0
+                                if (to !== row.index) Backend.moveInQueue(row.index, to)
+                            }
+                        }
+                    }
+                    Item { width: 6; height: 1 }
+                    Text {
+                        width: list.numWidth
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: Text.AlignRight
+                        text: row.index + 1
+                        color: row.dim
+                        font.pixelSize: 12
+                        font.weight: row.cur ? Font.DemiBold : Font.Normal
+                    }
+                    Item { width: 10; height: 1 }
+                    CoverArt { cs: pane.cs; track: row.track; size: 44; radius: Theme.md; anchors.verticalCenter: parent.verticalCenter }
+                    Item { width: 14; height: 1 }
+                    Column {
+                        width: parent.width - 18 - 6 - list.numWidth - 10 - 44 - 14 - timeText.width - 40
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text { width: parent.width; text: row.title; elide: Text.ElideRight; color: row.fg; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+                        Text { width: parent.width; text: row.artist; elide: Text.ElideRight; color: row.dim; font.pixelSize: 12 }
+                    }
+                    Text { id: timeText; text: row.time; color: row.dim; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
+                    Item {
+                        width: 40
+                        height: parent.height
+                        Icon { anchors.centerIn: parent; icon: Icons.close; size: 18; color: row.dim }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Backend.removeFromQueue(row.index) }
+                    }
+                }
+            }
+        }
+    }
+    PillButton {
+        visible: q.count > 0
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.rightMargin: 8
+        h: 40
+        cs: pane.cs
+        kind: "text"
+        text: "Clear queue"
+        onClicked: Backend.clearQueue()
+    }
+}
