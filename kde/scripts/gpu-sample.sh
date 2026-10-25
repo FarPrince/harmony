@@ -4,6 +4,8 @@
 #   app GPU    the app's own time on the gfx engine (drm-engine-gfx in /proc/<pid>/fdinfo), in % of the engine
 #   KWin GPU   the compositor's gfx time, which every frame the app draws also costs
 #   app CPU    the app's CPU time (all threads), in % of one core
+#   clock      the share of samples at each GPU clock step: the GPU picks its clock itself (800 to 2700 MHz on a 780M),
+#              and the same frame takes up to ~3x more engine time at the lowest, so compare runs at similar clocks
 # Usage: kde/scripts/gpu-sample.sh [-d seconds] [-p pid | -n process-name] [label]
 #   with neither -p nor -n only the whole-GPU and KWin columns are measured (the idle baseline)
 set -euo pipefail
@@ -33,7 +35,8 @@ gfx_ns() {
 cpu_ticks() { [ -z "$1" ] && { echo 0; return; }; awk '{ print $14 + $15 }' /proc/"$1"/stat 2>/dev/null || echo 0; }
 now_ns() { date +%s%N; }
 
-n=0 busy_sum=0 busy_max=0
+SCLK="$(dirname "$BUSY")/pp_dpm_sclk"
+n=0 busy_sum=0 busy_max=0 clocks=""
 t0=$(now_ns) g0=$(gfx_ns "$PID") k0=$(gfx_ns "$KWIN") c0=$(cpu_ticks "$PID") kc0=$(cpu_ticks "$KWIN")
 end=$((t0 + DUR * 1000000000))
 while [ "$(now_ns)" -lt "$end" ]; do
@@ -42,11 +45,12 @@ while [ "$(now_ns)" -lt "$end" ]; do
   b=$(cat "$BUSY")
   busy_sum=$((busy_sum + b)) n=$((n + 1))
   [ "$b" -gt "$busy_max" ] && busy_max=$b
+  [ -r "$SCLK" ] && clocks="$clocks $(awk '/\*/ { print $2 }' "$SCLK")"
 done
 t1=$(now_ns) g1=$(gfx_ns "$PID") k1=$(gfx_ns "$KWIN") c1=$(cpu_ticks "$PID") kc1=$(cpu_ticks "$KWIN")
 
 awk -v label="$LABEL" -v n="$n" -v bs="$busy_sum" -v bm="$busy_max" -v dt=$((t1 - t0)) \
-    -v g=$((${g1:-0} - ${g0:-0})) -v k="${k1:+$((k1 - k0))}" -v c=$((c1 - c0)) -v kc=$((kc1 - kc0)) -v tck="$TCK" -v pid="$PID" 'BEGIN {
+    -v clocks="$clocks" -v g=$((${g1:-0} - ${g0:-0})) -v k="${k1:+$((k1 - k0))}" -v c=$((c1 - c0)) -v kc=$((kc1 - kc0)) -v tck="$TCK" -v pid="$PID" 'BEGIN {
   s = dt / 1e9
   printf "%s%s %.1f s, %d samples\n", label, (label == "" ? "" : ":"), s, n
   printf "  GPU busy  %5.1f %%  (max %d %%)\n", bs / n, bm
@@ -55,6 +59,10 @@ awk -v label="$LABEL" -v n="$n" -v bs="$busy_sum" -v bm="$busy_max" -v dt=$((t1 
   printf "  KWin GPU  %s\n", kg
   if (pid != "") printf "  app CPU   %5.1f %%  of one core\n", c / tck / s * 100
   printf "  KWin CPU  %5.1f %%\n", kc / tck / s * 100
-  printf "TSV\t%s\t%.1f\t%d\t%s\t%s\t%s\t%.1f\n", label, bs / n, bm, (pid == "" ? "-" : sprintf("%.2f", g / dt * 100)),
-         (k == "" ? "-" : sprintf("%.2f", k / dt * 100)), (pid == "" ? "-" : sprintf("%.1f", c / tck / s * 100)), kc / tck / s * 100
+  m = split(clocks, cl, " "); cs = ""
+  for (i = 1; i <= m; i++) cc[cl[i]]++
+  for (c in cc) cs = cs (cs == "" ? "" : ", ") sprintf("%s %d%%", c, cc[c] * 100 / m)
+  if (cs != "") printf "  clock     %s\n", cs
+  printf "TSV\t%s\t%.1f\t%d\t%s\t%s\t%s\t%.1f\t%s\n", label, bs / n, bm, (pid == "" ? "-" : sprintf("%.2f", g / dt * 100)),
+         (k == "" ? "-" : sprintf("%.2f", k / dt * 100)), (pid == "" ? "-" : sprintf("%.1f", c / tck / s * 100)), kc / tck / s * 100, cs
 }'
