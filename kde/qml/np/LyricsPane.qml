@@ -132,6 +132,7 @@ Item {
     Timer { id: backTimer; interval: 3100; onTriggered: pane.follow(650) }
     onActiveChanged: Qt.callLater(follow)
     onHeightChanged: Qt.callLater(() => { flick.contentY = target() })
+    onWidthChanged: Qt.callLater(() => { flick.contentY = target() }) // lines wrap anew, so their heights change
     Connections {
         target: Backend
         function onLyricsLinesChanged() { Qt.callLater(() => { flick.contentY = pane.target() }) }
