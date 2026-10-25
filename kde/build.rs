@@ -1,8 +1,14 @@
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 fn main() {
-    // the shader is compiled with Qt's own qsb, next to the source
-    let qsb = std::env::var("QSB").unwrap_or_else(|_| "/usr/lib/qt6/bin/qsb".into());
+    // the shader is compiled with Qt's own qsb, next to the source ($QSB, else where Debian or Fedora put it)
+    let qsb = std::env::var("QSB").unwrap_or_else(|_| {
+        ["/usr/lib/qt6/bin/qsb", "/usr/lib64/qt6/bin/qsb", "/usr/bin/qsb-qt6"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .unwrap_or("qsb")
+            .into()
+    });
     for shader in ["rounded", "frosty"] {
         let (src, out) = (
             format!("shaders/{shader}.frag"),
