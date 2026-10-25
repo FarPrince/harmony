@@ -12,8 +12,8 @@ Flickable {
     contentHeight: col.height + 48
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar { width: 8 }
-    readonly property var folders: (Backend.rev, Backend.cfgRev, JSON.parse(Backend.folders()))
-    readonly property var stats: (Backend.rev, Backend.scanning, JSON.parse(Backend.stats()))
+    readonly property var folders: Backend.rev >= 0 && Backend.cfgRev >= 0 ? JSON.parse(Backend.folders()) : ({})
+    readonly property var stats: Backend.rev >= 0 && Backend.scanning !== undefined ? JSON.parse(Backend.stats()) : ({})
 
     component Section: Text {
         topPadding: 28
@@ -159,7 +159,7 @@ Flickable {
                 implicitHeight: 76
                 Row {
                     spacing: 8
-                    readonly property string desk: (Backend.cfgRev, Backend.desktopAccent())
+                    readonly property string desk: Backend.cfgRev >= 0 ? Backend.desktopAccent() : ""
                     readonly property bool follow: Theme.get("accentMode", "desktop") === "desktop"
                     Rectangle {
                         visible: parent.desk !== ""

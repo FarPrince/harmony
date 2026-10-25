@@ -13,7 +13,8 @@ Item {
     property bool selected: false
     width: size
     height: size
-    readonly property string src: track >= 0 ? (Backend.coversRev, Backend.cover(track)) : ""
+    // coversRev is read in the test (not in a comma expression, which newer Qt compiles away) so a cover found later shows
+    readonly property string src: track >= 0 && Backend.coversRev >= 0 ? Backend.cover(track) : ""
     readonly property int bucket: {
         const px = size * Screen.devicePixelRatio
         const b = [96, 160, 256, 384, 512, 768]

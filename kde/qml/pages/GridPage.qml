@@ -8,7 +8,7 @@ GridView {
     property QtObject cs: Theme.lib
     property string kind: "albums"
     readonly property string tileKind: kind === "albums" ? "album" : kind === "artists" ? "artist" : "genre"
-    readonly property var info: (Backend.rev, JSON.parse(Backend.pageInfo(kind, "")))
+    readonly property var info: Backend.rev >= 0 ? JSON.parse(Backend.pageInfo(kind, "")) : ({})
     readonly property var options: kind === "albums"
         ? [{ key: "name", label: "Name" }, { key: "artist", label: "Artist" }, { key: "year", label: "Year" },
            { key: "tracks", label: "Tracks" }, { key: "duration", label: "Duration" }, { key: "added", label: "Date added" }]

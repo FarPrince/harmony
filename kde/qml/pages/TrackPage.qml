@@ -10,7 +10,7 @@ ListView {
     property string kind: "tracks"
     property string arg: ""
     property bool wide: width > 700
-    readonly property var info: (Backend.rev, JSON.parse(Backend.pageInfo(kind, arg)))
+    readonly property var info: Backend.rev >= 0 ? JSON.parse(Backend.pageInfo(kind, arg)) : ({})
     readonly property bool sortable: kind === "tracks"
     readonly property var parts: String(Theme.get("sort.tracks", "title:asc")).split(":")
     readonly property string sortKey: sortable ? parts[0] : ""
