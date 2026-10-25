@@ -90,6 +90,9 @@ class PlayerController extends ChangeNotifier {
   Timer? _fadeTimer;
   String? _countedFor;
 
+  /// Time of the current track actually played (seeks and loads not counted), for the play count.
+  Duration _listened = Duration.zero;
+
   Track? get current => q.current;
 
   /// Live decoder/output facts from the audio engine for the Audio info window.
@@ -346,6 +349,7 @@ class PlayerController extends ChangeNotifier {
     await _players[1 - _cur].stop();
     error = null;
     _countedFor = null;
+    _listened = Duration.zero;
     _markStart(t);
     position.value = start;
     duration.value = Duration(milliseconds: (t.duration * 1000).round());
@@ -395,6 +399,13 @@ class PlayerController extends ChangeNotifier {
 
   void _onPosition(AudioBackend pl, Duration d) {
     if (pl != _active) return;
+    final step = d - position.value;
+    // a step of more than 1.5 s is a seek, not listening
+    if (playing &&
+        step > Duration.zero &&
+        step <= const Duration(milliseconds: 1500)) {
+      _listened += step;
+    }
     position.value = d;
     final t = q.current;
     if (t == null) return;
@@ -404,9 +415,10 @@ class PlayerController extends ChangeNotifier {
       _scrobbledFor = t.path;
       onScrobblePoint?.call(t, _startedAt);
     }
+    // a play counts once three quarters of the track have been heard
     if (_countedFor != t.path &&
-        (d.inSeconds > 30 ||
-            (dur.inSeconds > 0 && d.inSeconds > dur.inSeconds / 2))) {
+        dur.inSeconds > 0 &&
+        _listened.inMilliseconds >= dur.inMilliseconds * 0.75) {
       _countedFor = t.path;
       lib.countPlay(t);
     }
@@ -429,6 +441,7 @@ class PlayerController extends ChangeNotifier {
     _cur = 1 - _cur;
     q.pos = i;
     _countedFor = null;
+    _listened = Duration.zero;
     _markStart(t);
     await to.setVolume(0);
     await _configure(to);
