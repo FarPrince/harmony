@@ -632,18 +632,31 @@ impl App {
         if src.is_empty() {
             return String::new();
         }
+        let name = format!("blur-{}.png", self.lib.cover_key(i));
+        self.blur_once(src, name, 480, 9.0)
+    }
+
+    /// A Now playing background image blurred (made once per file version, kept in the covers folder).
+    pub fn blurred_image(&mut self, path: &str) -> String {
+        use std::hash::{Hash, Hasher};
+        let Ok(meta) = std::fs::metadata(path) else {
+            return String::new();
+        };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (path, meta.modified().ok()).hash(&mut h);
+        self.blur_once(path.to_string(), format!("bgimg-{:016x}.png", h.finish()), 640, 6.0)
+    }
+
+    /// The blurred copy of src, or "" while it is being made on the worker pool (covers_rev changes when it is).
+    fn blur_once(&mut self, src: String, name: String, width: u32, sigma: f32) -> String {
         if let Some(b) = self.blurred.get(&src) {
             return b.clone().unwrap_or_default();
         }
         if self.pending_blur.insert(src.clone()) {
-            let out = self
-                .lib
-                .store
-                .covers
-                .join(format!("blur-{}.png", self.lib.cover_key(i)));
+            let out = self.lib.store.covers.join(name);
             let post = self.post.clone();
             let _ = self.pool.send(Box::new(move || {
-                let made = blur(&src, &out).then(|| out.to_string_lossy().into_owned());
+                let made = blur(&src, &out, width, sigma).then(|| out.to_string_lossy().into_owned());
                 post(Box::new(move |a| {
                     a.pending_blur.remove(&src);
                     a.blurred.insert(src, made);
@@ -872,14 +885,14 @@ fn scheme_json(s: &palette::Scheme) -> String {
 }
 
 /// A softly blurred copy of a cover, 480 px wide, for the frosty background.
-fn blur(src: &str, out: &std::path::Path) -> bool {
+fn blur(src: &str, out: &std::path::Path, width: u32, sigma: f32) -> bool {
     let Ok(img) = image::ImageReader::open(src).and_then(|r| r.with_guessed_format()) else {
         return false;
     };
     let Ok(img) = img.decode() else { return false };
     let small = img
-        .resize(480, 480, image::imageops::FilterType::Triangle)
+        .resize(width, width, image::imageops::FilterType::Triangle)
         .to_rgb8();
-    let blurred = image::imageops::blur(&small, 9.0);
+    let blurred = image::imageops::blur(&small, sigma);
     blurred.save(out).is_ok()
 }

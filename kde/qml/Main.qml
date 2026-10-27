@@ -56,9 +56,10 @@ ApplicationWindow {
         active: win.npT > 0
         visible: win.npT > 0
         opacity: win.npT
-        sourceComponent: Theme.get("np.background", "frosty") === "gradient" ? gradientBg : frostyBg
+        sourceComponent: ({ gradient: gradientBg, images: imagesBg })[Theme.get("np.background", "frosty")] || frostyBg
     }
     Component { id: frostyBg; FrostyBackground { running: win.np } }
+    Component { id: imagesBg; ImagesBackground { running: win.np } }
     Component {
         id: gradientBg
         Rectangle {

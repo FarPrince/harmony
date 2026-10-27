@@ -206,10 +206,18 @@ Flickable {
                 ConnectedButtonGroup {
                     cs: page.cs
                     h: 40
-                    segments: [{ value: "frosty", label: "Frosty (animated)" }, { value: "gradient", label: "Gradient" }]
-                    selected: Theme.get("np.background", "frosty") === "gradient" ? "gradient" : "frosty"
+                    segments: [{ value: "frosty", label: "Frosty (animated)" }, { value: "gradient", label: "Gradient" }, { value: "images", label: "Images" }]
+                    selected: ["gradient", "images"].indexOf(Theme.get("np.background", "frosty")) >= 0 ? Theme.get("np.background", "frosty") : "frosty"
                     onChanged: (v) => Theme.set("np.background", v)
                 }
+            }
+            SettingsRow {
+                cs: page.cs
+                title: "Modify background images"
+                subtitle: { const n = Theme.get("np.images", []).length; return n === 0 ? "None added" : n === 1 ? "1 image" : n + " images" }
+                icon: Icons.imageOutlined
+                clickable: true
+                onClicked: bgImages.open()
             }
             Toggle { title: "Use color palette"; key: "np.palette" }
             Toggle { title: "Display upon playback"; key: "np.autoOpen"; def: false }
@@ -259,6 +267,7 @@ Flickable {
         }
     }
 
+    BgImagesDialog { id: bgImages; cs: page.cs }
     ConfirmDialog {
         id: reindexConfirm
         cs: page.cs

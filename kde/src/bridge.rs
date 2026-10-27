@@ -166,6 +166,9 @@ pub mod qobject {
         #[qinvokable]
         fn blurred(self: &Backend, track: i32) -> QString;
         #[qinvokable]
+        #[cxx_name = "blurredImage"]
+        fn blurred_image(self: &Backend, path: &QString) -> QString;
+        #[qinvokable]
         #[cxx_name = "pageInfo"]
         fn page_info(self: &Backend, kind: &QString, arg: &QString) -> QString;
         #[qinvokable]
@@ -929,6 +932,15 @@ impl qobject::Backend {
             return QString::default();
         }
         let p = with(|a| a.blurred(track as usize));
+        if p.is_empty() {
+            QString::default()
+        } else {
+            qs(&format!("file://{p}"))
+        }
+    }
+
+    fn blurred_image(&self, path: &QString) -> QString {
+        let p = with(|a| a.blurred_image(&path.to_string()));
         if p.is_empty() {
             QString::default()
         } else {
