@@ -227,7 +227,8 @@ ApplicationWindow {
 
     // ── menus, panels, dialogs ──
     AudioPanel { id: audioPanel; cs: Theme.bar }
-    LyricsPanel { id: lyricsPanel; cs: Theme.bar; onEditLyrics: lyricsEditor.edit(Backend.curIndex) }
+    LyricsPanel { id: lyricsPanel; cs: Theme.bar; onEditLyrics: lyricsEditor.edit(Backend.curIndex); onPickFont: { fontPicker.cs = Nav.npOpen ? Theme.np : Theme.lib; fontPicker.pick() } }
+    FontPicker { id: fontPicker }
     AudioInfo { id: audioInfo }
     InfoDialog { id: infoDialog }
     TagEditor { id: tagEditor }

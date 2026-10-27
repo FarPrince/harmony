@@ -7,6 +7,7 @@ PanelPopup {
     title: "Lyrics settings"
     subtitle: "Configure behavior of the “Now playing”"
     signal editLyrics()
+    signal pickFont()
     readonly property real small: Theme.get("np.lyricsSmall", 28)
     readonly property real big: Theme.get("np.lyricsBig", 64)
     Text { text: "Lyrics size: " + lp.small + "/" + lp.big; color: lp.cs.fgSurface; font.pixelSize: Theme.body; font.weight: Font.Medium }
@@ -21,21 +22,15 @@ PanelPopup {
         selected: Theme.get("np.align", "start")
         onChanged: (v) => Theme.set("np.align", v)
     }
-    Text { text: "Lyrics font family"; color: lp.cs.fgSurface; font.pixelSize: Theme.body; font.weight: Font.Medium }
-    Flow {
-        width: parent.width
-        spacing: 6
-        Repeater {
-            model: ["", "Noto Sans", "Noto Serif", "DejaVu Sans", "DejaVu Serif", "Liberation Sans"].filter(f => f === "" || Qt.fontFamilies().indexOf(f) >= 0)
-            delegate: PillButton {
-                required property string modelData
-                cs: lp.cs
-                h: 36
-                kind: (Theme.get("np.font", "") || "") === modelData ? "filled" : "outlined"
-                text: modelData === "" ? "Default" : modelData
-                onClicked: Theme.set("np.font", modelData === "" ? null : modelData)
-            }
-        }
+    SettingsRow {
+        cs: lp.cs
+        first: true
+        last: true
+        clickable: true
+        icon: Icons.fontDownloadOutlined
+        title: "Lyrics font family"
+        subtitle: Theme.get("np.font", "") || "Default"
+        onClicked: { lp.close(); lp.pickFont() }
     }
     PillButton {
         cs: lp.cs
