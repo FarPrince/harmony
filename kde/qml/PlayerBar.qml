@@ -22,15 +22,21 @@ Item {
         height: parent.height - 12
         radius: Theme.xl
         color: Theme.alpha(bar.cs.surfaceContainerHigh, 1 - bar.blend)
+        // narrow: a top row (the title, or nothing while Now playing shows it, then the panels and volume at its end)
+        // above the controls, the two centered together
+        readonly property real topH: bar.integrated ? 48 : 64
+        readonly property real topY: (height - topH - controls.height) / 2
+        readonly property real toolsSlot: Math.min(310, (width - 32) * .5)
 
         // cover, title, artists • album: opens Now playing
         Item {
             id: info
-            visible: !bar.narrow
+            visible: !(bar.narrow && bar.integrated)
             opacity: 1 - bar.blend
             x: 16
-            width: Math.min(360, (dock.width - controls.width) / 2 - 24)
-            height: dock.height
+            y: bar.narrow ? dock.topY : 0
+            width: bar.narrow ? dock.width - 32 - dock.toolsSlot : Math.min(360, (dock.width - controls.width) / 2 - 24)
+            height: bar.narrow ? dock.topH : dock.height
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
@@ -82,7 +88,7 @@ Item {
             id: controls
             width: Math.max(320, Math.min(560, dock.width * .44))
             x: (dock.width - width) / 2
-            y: bar.narrow ? dock.height - height - 8 : (dock.height - height) / 2 + 4
+            y: bar.narrow ? dock.topY + dock.topH : (dock.height - height) / 2 + 4
             spacing: 0
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -127,12 +133,12 @@ Item {
             id: tools
             anchors.right: parent.right
             anchors.rightMargin: 16
-            y: bar.narrow ? 12 : (dock.height - height) / 2
+            y: bar.narrow ? dock.topY + (dock.topH - height) / 2 : (dock.height - height) / 2
             radius: height / 2
             color: Theme.alpha(bar.cs.fgSurface, 0.07)
             width: toolsRow.implicitWidth + 12
             height: toolsRow.implicitHeight + 4
-            scale: Math.min(1, ((dock.width - controls.width) / 2 - 24) / width)
+            scale: Math.min(1, (bar.narrow ? dock.toolsSlot : (dock.width - controls.width) / 2 - 24) / width)
             transformOrigin: Item.Right
             Row {
                 id: toolsRow
