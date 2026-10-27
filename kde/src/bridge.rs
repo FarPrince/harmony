@@ -872,7 +872,7 @@ impl qobject::Backend {
                     count("track", list.len())
                 };
                 a.show_toast(&if action == "next" {
-                    format!("{what} to play next")
+                    format!("{what} will play next")
                 } else {
                     format!("{what} added to the queue")
                 });

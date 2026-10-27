@@ -40,7 +40,7 @@ Popup {
         if (d.cover === "-") e.cover = ""
         else if (d.cover !== "") e.cover = d.cover.replace(/^file:\/\//, "")
         const err = Backend.editTags(JSON.stringify(d.tracks), JSON.stringify(e))
-        if (err !== "") Backend.toast("Could not save tags: " + err)
+        Backend.toast(err === "" ? "Tags saved" : "Something went wrong: " + err)
         close()
     }
     FileDialog { id: pick; title: "Choose"; nameFilters: ["Images (*.jpg *.jpeg *.png *.webp)"]; onAccepted: d.cover = selectedFile.toString() }
@@ -63,7 +63,11 @@ Popup {
 
     contentItem: Column {
         spacing: 12
-        Text { text: d.album ? "Edit album tags" : "Edit tags"; color: d.cs.fgSurface; font.pixelSize: Theme.headlineSmall; font.weight: Font.DemiBold }
+        Text {
+            text: d.album ? "Edit album (" + d.tracks.length + (d.tracks.length === 1 ? " track)" : " tracks)") : "Edit tags"
+            color: d.cs.fgSurface; font.pixelSize: Theme.headlineSmall; font.weight: Font.DemiBold
+        }
+        Text { text: "Writes to the audio file on disk."; color: d.cs.fgSurfaceVariant; font.pixelSize: Theme.bodySmall }
         Row {
             spacing: 16
             width: parent.width
