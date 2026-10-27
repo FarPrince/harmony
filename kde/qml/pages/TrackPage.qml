@@ -46,6 +46,7 @@ ListView {
             badge: page.info.badge || ""
             coverTrack: page.info.coverTrack !== undefined && page.info.coverTrack !== null ? page.info.coverTrack : -1
             round: page.info.round === true
+            artist: page.kind === "artist" ? page.arg : ""
             links: page.info.links || []
             plainArtist: page.info.artist || ""
             PillButton {

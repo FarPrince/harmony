@@ -49,6 +49,7 @@ Item {
                 anchors.centerIn: parent
                 cs: t.cs
                 track: t.coverTrack
+                artist: t.kind === "artist" ? t.key : ""
                 size: parent.width
                 radius: Theme.xl
                 round: t.round

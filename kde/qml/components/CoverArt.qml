@@ -7,6 +7,7 @@ Item {
     id: c
     property QtObject cs: Theme.lib
     property int track: -1
+    property string artist: ""     // set for an artist: their picture (see Backend.artistImage), else the track's cover
     property real size: 48
     property real radius: 12
     property bool round: false
@@ -14,7 +15,8 @@ Item {
     width: size
     height: size
     // coversRev is read in the test (not in a comma expression, which newer Qt compiles away) so a cover found later shows
-    readonly property string src: track >= 0 && Backend.coversRev >= 0 ? Backend.cover(track) : ""
+    readonly property string src: Backend.coversRev < 0 ? ""
+        : (artist !== "" ? Backend.artistImage(artist) : "") || (track >= 0 ? Backend.cover(track) : "")
     readonly property int bucket: {
         const px = size * Screen.devicePixelRatio
         const b = [96, 160, 256, 384, 512, 768]
@@ -31,7 +33,7 @@ Item {
         Icon {
             anchors.centerIn: parent
             visible: img.status !== Image.Ready
-            icon: Icons.musicNote
+            icon: c.track < 0 && c.artist !== "" ? Icons.person : Icons.musicNote
             size: c.size * 0.45
             color: Theme.alpha(c.cs.fgSurfaceVariant, 0.6)
         }

@@ -1,3 +1,4 @@
+pub mod artist_images;
 pub mod audio_info;
 pub mod dbus;
 pub mod library;

@@ -9,6 +9,7 @@ Item {
     property string subtitle: ""
     property string badge: ""
     property int coverTrack: -1
+    property string artist: ""      // an artist's page: their picture instead of the cover
     property bool round: false
     property var links: []          // the album's artists, as links
     property string plainArtist: ""
@@ -26,7 +27,7 @@ Item {
             visible: h.coverTrack >= 0
             spacing: 24
             bottomPadding: 8
-            CoverArt { cs: h.cs; track: h.coverTrack; size: 176; radius: Theme.xl; round: h.round }
+            CoverArt { cs: h.cs; track: h.coverTrack; artist: h.artist; size: 176; radius: Theme.xl; round: h.round }
             Column {
                 anchors.bottom: parent.bottom
                 width: col.width - 200

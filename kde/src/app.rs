@@ -1,6 +1,7 @@
 // The app's state and behavior apart from Qt: the library, the player, the session-bus services, covers and colors,
 // the lyrics of the playing song and the settings. Lives on the UI thread; worker threads hand results back through
 // [Post], which runs a closure on the UI thread and then lets the UI pick up what changed.
+use crate::core::artist_images::{self, Lookup};
 use crate::core::audio_info::{self, OutputDevice};
 use crate::core::dbus::{Bus, Command, MprisState};
 use crate::core::library::{self, Library, TagEdit};
@@ -12,7 +13,7 @@ use crate::core::player::{Effect, Player, ReplayGain};
 use crate::core::queue::Repeat;
 use crate::core::store::Store;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
@@ -51,6 +52,12 @@ pub struct App {
     pending_covers: HashSet<String>,
     blurred: HashMap<String, Option<String>>,
     pending_blur: HashSet<String>,
+    /// Artist pictures by artist name (None: there is none), the names being looked up, and those waiting to be
+    /// looked up online (two at a time).
+    artist_images: HashMap<String, Option<String>>,
+    pending_artists: HashSet<String>,
+    artist_queue: VecDeque<String>,
+    artist_fetches: usize,
     /// The default output device for Audio info, and when it was last asked for.
     out_device: Option<OutputDevice>,
     device_asked: Option<std::time::Instant>,
@@ -111,6 +118,10 @@ impl App {
             pending_covers: HashSet::new(),
             blurred: HashMap::new(),
             pending_blur: HashSet::new(),
+            artist_images: HashMap::new(),
+            pending_artists: HashSet::new(),
+            artist_queue: VecDeque::new(),
+            artist_fetches: 0,
             out_device: None,
             device_asked: None,
             covers_rev: 0,
@@ -634,6 +645,72 @@ impl App {
         }
         let name = format!("blur-{}.png", self.lib.cover_key(i));
         self.blur_once(src, name, 480, 9.0)
+    }
+
+    /// The artist's picture as a file path: a local artist.jpg (or folder.jpg in a folder named after the artist),
+    /// else the one fetched from Deezer; "" while it is being looked up or when there is none (covers_rev changes when
+    /// a lookup ends).
+    pub fn artist_image(&mut self, name: &str) -> String {
+        if let Some(p) = self.artist_images.get(name) {
+            return p.clone().unwrap_or_default();
+        }
+        if name.is_empty() || name.starts_with("Unknown") {
+            return String::new();
+        }
+        if self.pending_artists.insert(name.to_string()) {
+            // the "is there a file" checks (dozens per artist) run off the UI thread
+            let paths: Vec<String> = self.lib.artists.get(name).map_or(Vec::new(), |g| {
+                g.tracks.iter().map(|&i| self.lib.tracks[i].path.clone()).collect()
+            });
+            let (name, dir) = (name.to_string(), self.artists_dir());
+            let post = self.post.clone();
+            let _ = self.pool.send(Box::new(move || {
+                let found = artist_images::lookup(&name, &paths, &dir);
+                post(Box::new(move |a| match found {
+                    Lookup::Found(p) => a.artist_found(name, Some(p)),
+                    Lookup::Miss => a.artist_found(name, None),
+                    Lookup::Unknown => {
+                        a.artist_queue.push_back(name);
+                        a.fetch_artists();
+                    }
+                }));
+            }));
+        }
+        String::new()
+    }
+
+    fn artists_dir(&self) -> std::path::PathBuf {
+        self.lib.store.dir.join("artists")
+    }
+
+    fn artist_found(&mut self, name: String, path: Option<String>) {
+        self.pending_artists.remove(&name);
+        self.artist_images.insert(name, path);
+        self.covers_rev += 1;
+    }
+
+    /// Starts the online lookups waiting, two at a time so a page of artists does not flood Deezer.
+    fn fetch_artists(&mut self) {
+        while self.artist_fetches < 2 {
+            let Some(name) = self.artist_queue.pop_front() else { return };
+            self.artist_fetches += 1;
+            let dir = self.artists_dir();
+            let base = std::env::var("HARMONY_ARTIST_SEARCH").unwrap_or_else(|_| artist_images::DEEZER_SEARCH.into());
+            let post = self.post.clone();
+            let _ = self.pool.send(Box::new(move || {
+                let got = artist_images::fetch(&name, &base, &dir);
+                post(Box::new(move |a| {
+                    a.artist_fetches -= 1;
+                    // network trouble is not cached on disk: the next launch tries again
+                    let path = got.unwrap_or_else(|e| {
+                        eprintln!("artist image for \"{name}\" failed: {e}");
+                        None
+                    });
+                    a.artist_found(name, path.map(|p| p.to_string_lossy().into_owned()));
+                    a.fetch_artists();
+                }));
+            }));
+        }
     }
 
     /// A Now playing background image blurred (made once per file version, kept in the covers folder).
