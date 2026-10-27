@@ -19,6 +19,11 @@ QtObject {
     property string npTab: "lyrics"
     /// 0 = library, 1 = Now playing; animated by the shell.
     property real npProgress: 0
+    /// While the cover, title and artists fly between the play bar and Now playing (see Flight), the real ones hide.
+    property bool flying: false
+    property var probes: ({})
+    function probe(slot, item) { probes[slot] = item }
+    function unprobe(slot, item) { if (probes[slot] === item) delete probes[slot] }
 
     readonly property var tabs: ["tracks", "albums", "artists", "genres", "added", "recent", "most"]
     readonly property var details: ["album", "artist", "genre", "search"]

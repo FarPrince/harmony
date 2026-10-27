@@ -49,6 +49,7 @@ ApplicationWindow {
     property real npT: np ? 1 : 0
     Behavior on npT { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
     onNpTChanged: { Nav.npProgress = npT; Theme.npProgress = npT }
+    onNpChanged: flight.start(np)
 
     // ── Now playing's background, under everything ──
     Loader {
@@ -219,6 +220,9 @@ ApplicationWindow {
         onOpenAudioPanel: (item) => audioPanel.openOver(item)
         onOpenLyricsPanel: (item) => lyricsPanel.openOver(item)
     }
+
+    // the cover, title and artists gliding between the play bar and Now playing, over both
+    Flight { id: flight; anchors.fill: parent }
 
     Toast {
         id: toast

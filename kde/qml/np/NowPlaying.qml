@@ -25,6 +25,7 @@ Item {
             Item {
                 width: parent.width
                 height: left.art
+                opacity: Nav.flying ? 0 : 1
                 Rectangle { // the shadow: a soft darker rounded square under the cover
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: 12
@@ -40,6 +41,8 @@ Item {
                     track: Backend.curIndex
                     size: left.art
                     radius: Theme.xl
+                    Component.onCompleted: Nav.probe("npCover", this)
+                    Component.onDestruction: Nav.unprobe("npCover", this)
                 }
             }
             Item { width: 1; height: 16 }
@@ -49,6 +52,9 @@ Item {
                 padV: 8
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(implicitWidth, left.width)
+                opacity: Nav.flying ? 0 : 1
+                Component.onCompleted: Nav.probe("npTitle", this)
+                Component.onDestruction: Nav.unprobe("npTitle", this)
                 Text {
                     width: Math.min(implicitWidth, left.width - 44)
                     text: Backend.curTitle
@@ -67,6 +73,9 @@ Item {
                 padH: 18
                 padV: 8
                 anchors.horizontalCenter: parent.horizontalCenter
+                opacity: Nav.flying ? 0 : 1
+                Component.onCompleted: Nav.probe("npMeta", this)
+                Component.onDestruction: Nav.unprobe("npMeta", this)
                 Row {
                     ArtistLinks { artists: Backend.curArtists; color: np.cs.fgSurfaceVariant; pixelSize: Theme.body }
                     Text { text: " • "; color: np.cs.fgSurfaceVariant; font.pixelSize: Theme.body }

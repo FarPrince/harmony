@@ -40,7 +40,12 @@ Item {
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
-                CoverArt { cs: bar.cs; track: Backend.curIndex; size: 64; radius: Theme.lg }
+                CoverArt {
+                    cs: bar.cs; track: Backend.curIndex; size: 64; radius: Theme.lg
+                    opacity: Nav.flying ? 0 : 1
+                    Component.onCompleted: Nav.probe("barCover", this)
+                    Component.onDestruction: Nav.unprobe("barCover", this)
+                }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 4
@@ -50,6 +55,9 @@ Item {
                         padH: 12
                         padV: 4
                         width: Math.min(implicitWidth, parent.width)
+                        opacity: Nav.flying ? 0 : 1
+                        Component.onCompleted: Nav.probe("barTitle", this)
+                        Component.onDestruction: Nav.unprobe("barTitle", this)
                         Text {
                             width: Math.min(implicitWidth, info.width - 64 - 12 - 24)
                             text: Backend.hasTrack ? Backend.curTitle : "Nothing playing"
@@ -65,6 +73,9 @@ Item {
                         padH: 12
                         padV: 2
                         width: Math.min(implicitWidth, parent.width)
+                        opacity: Nav.flying ? 0 : 1
+                        Component.onCompleted: Nav.probe("barSub", this)
+                        Component.onDestruction: Nav.unprobe("barSub", this)
                         Text {
                             width: Math.min(implicitWidth, info.width - 64 - 12 - 24)
                             text: Backend.curArtists.join(", ") + " • " + Backend.curAlbum
