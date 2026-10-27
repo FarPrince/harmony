@@ -1,3 +1,4 @@
+pub mod audio_info;
 pub mod dbus;
 pub mod library;
 pub mod lrc;

@@ -1,0 +1,153 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Templates as T
+import Harmony
+
+// Audio info: the signal path from the library to the output device, one step per row on a rail, then the quality
+// and DSP badges. Read again every second while open (mpv's output facts and the device can change mid-track).
+Popup {
+    id: p
+    property QtObject cs: Theme.lib
+    property var info: ({ stages: [], quality: "—", dsp: "0" })
+    parent: T.Overlay.overlay
+    padding: 0
+    width: 400
+    height: Math.min(implicitHeight, parent ? parent.height - 24 : 800)
+    modal: false
+    focus: true
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    function refresh() {
+        const s = Backend.audioInfo()
+        if (s !== "") info = JSON.parse(s)
+    }
+    /// Above (or beside) the button that opened it, like the control panel; kept inside the window as it grows.
+    property real anchorY: 0
+    y: Math.max(12, Math.min(anchorY - height - 12, (parent ? parent.height : 800) - height - 12))
+    function openOver(item) {
+        refresh()
+        const pt = item.mapToItem(null, item.width, 0)
+        const w = parent ? parent.width : 1200
+        x = Math.max(12, Math.min(w - width - 12, pt.x - width))
+        anchorY = pt.y
+        open()
+    }
+    Timer { interval: 1000; repeat: true; running: p.visible; onTriggered: p.refresh() }
+
+    background: Rectangle { radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.effects } }
+    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fastEffects } }
+
+    contentItem: Flickable {
+        implicitHeight: col.height + 36
+        contentHeight: col.height + 36
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { width: 8 }
+        Column {
+            id: col
+            x: 20
+            y: 16
+            width: p.width - 40
+            Item {
+                width: parent.width
+                height: 48
+                Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.graphicEq; color: p.cs.primary }
+                Text {
+                    x: 36
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Audio info"
+                    color: p.cs.fgSurface
+                    font.pixelSize: Theme.titleLarge
+                }
+                IconButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; cs: p.cs; icon: Icons.close; tip: "Close"; onClicked: p.close() }
+            }
+            Item { width: 1; height: 8 }
+            Repeater {
+                model: p.info.stages
+                delegate: Item {
+                    id: stage
+                    required property var modelData
+                    required property int index
+                    readonly property bool last: index === p.info.stages.length - 1
+                    width: col.width
+                    height: lines.height + 4 + (last ? 0 : 14)
+                    // the rail: the step's icon, then a line and an arrow down to the next step
+                    Rectangle {
+                        x: 2
+                        width: 36; height: 36; radius: Theme.md
+                        color: p.cs.primaryContainer
+                        Icon { anchors.centerIn: parent; icon: Icons[stage.modelData.icon] || ""; size: 20; color: p.cs.fgPrimaryContainer }
+                    }
+                    Rectangle {
+                        visible: !stage.last
+                        x: 19; y: 36
+                        width: 2; height: Math.max(0, stage.height - 36 - 16)
+                        color: p.cs.outlineVariant
+                    }
+                    Icon {
+                        visible: !stage.last
+                        x: 11; y: stage.height - 18
+                        icon: Icons.arrowDropDown; size: 18; color: p.cs.outline
+                    }
+                    Column {
+                        id: lines
+                        x: 52
+                        y: 4
+                        width: parent.width - 52
+                        Text { text: stage.modelData.title; color: p.cs.fgSurface; font.pixelSize: Theme.titleMedium; font.weight: Font.Bold }
+                        Repeater {
+                            model: stage.modelData.lines
+                            delegate: Column {
+                                required property var modelData
+                                width: lines.width
+                                Text {
+                                    visible: modelData[0] !== null
+                                    topPadding: 6
+                                    text: modelData[0] || ""
+                                    color: p.cs.fgSurfaceVariant
+                                    font.pixelSize: Theme.bodySmall
+                                    font.weight: Font.DemiBold
+                                }
+                                Text { width: parent.width; text: modelData[1]; color: p.cs.fgSurface; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
+                            }
+                        }
+                    }
+                }
+            }
+            Item { width: 1; height: 14 }
+            Row {
+                width: parent.width
+                spacing: 12
+                Repeater {
+                    model: [["Quality", p.info.quality], ["DSP", p.info.dsp]]
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property bool first: index === 0
+                        width: (col.width - 12) / 2
+                        height: badge.height + 28
+                        radius: first ? Theme.xl : Theme.lgPlus
+                        color: first ? p.cs.primaryContainer : p.cs.tertiaryContainer
+                        Column {
+                            id: badge
+                            x: 18
+                            y: 14
+                            spacing: 2
+                            Text {
+                                text: modelData[0]
+                                color: Theme.alpha(first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer, .8)
+                                font.pixelSize: Theme.bodySmall
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                text: modelData[1]
+                                color: first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer
+                                font.pixelSize: Theme.headlineSmall
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

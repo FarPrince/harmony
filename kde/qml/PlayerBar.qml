@@ -10,7 +10,7 @@ Item {
     property real blend: Nav.npProgress
     readonly property bool integrated: Nav.npOpen
     readonly property bool narrow: width < 900
-    signal openAudioInfo()
+    signal openAudioInfo(var item)
     signal openAudioPanel(var item)
     signal openLyricsPanel(var item)
     height: (narrow ? (integrated ? 148 : 160) : 108) + 12
@@ -138,7 +138,7 @@ Item {
                 id: toolsRow
                 x: 6
                 y: 2
-                IconButton { id: infoBtn; cs: bar.cs; icon: Icons.graphicEq; tip: "Audio info"; onClicked: bar.openAudioInfo() }
+                IconButton { id: infoBtn; cs: bar.cs; icon: Icons.graphicEq; tip: "Audio info"; onClicked: bar.openAudioInfo(infoBtn) }
                 IconButton { id: tuneBtn; cs: bar.cs; icon: Icons.tune; tip: "Control panel"; onClicked: bar.openAudioPanel(tuneBtn) }
                 IconButton { id: lyrBtn; cs: bar.cs; icon: Icons.textFields; tip: "Lyrics settings"; onClicked: bar.openLyricsPanel(lyrBtn) }
                 IconButton {

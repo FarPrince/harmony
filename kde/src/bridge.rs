@@ -135,8 +135,8 @@ pub mod qobject {
         #[cxx_name = "setAudio"]
         fn set_audio(self: Pin<&mut Backend>, key: &QString, value: f64);
         #[qinvokable]
-        #[cxx_name = "audioDetails"]
-        fn audio_details(self: &Backend) -> QString;
+        #[cxx_name = "audioInfo"]
+        fn audio_info(self: &Backend) -> QString;
 
         // queue
         #[qinvokable]
@@ -813,21 +813,8 @@ impl qobject::Backend {
         self.sync();
     }
 
-    fn audio_details(&self) -> QString {
-        let v = with(|a| {
-            let m: serde_json::Map<String, Value> = a
-                .player
-                .as_ref()
-                .map(|p| {
-                    p.audio_details()
-                        .into_iter()
-                        .map(|(k, v)| (k, Value::String(v)))
-                        .collect()
-                })
-                .unwrap_or_default();
-            Value::Object(m).to_string()
-        });
-        qs(&v)
+    fn audio_info(&self) -> QString {
+        qs(&with(|a| a.audio_info()))
     }
 
     fn play_queue_index(self: Pin<&mut Self>, i: i32) {

@@ -104,7 +104,7 @@ Item {
                 padV: 4
                 clickable: true
                 anchors.horizontalCenter: parent.horizontalCenter
-                onClicked: Nav.dialog("audioInfo")
+                onClicked: Nav.dialog("audioInfo", format)
                 Text {
                     text: Backend.formatLine.toUpperCase()
                     color: np.cs.fgSurfaceVariant

@@ -1,6 +1,7 @@
 // The app's state and behavior apart from Qt: the library, the player, the session-bus services, covers and colors,
 // the lyrics of the playing song and the settings. Lives on the UI thread; worker threads hand results back through
 // [Post], which runs a closure on the UI thread and then lets the UI pick up what changed.
+use crate::core::audio_info::{self, OutputDevice};
 use crate::core::dbus::{Bus, Command, MprisState};
 use crate::core::library::{self, Library, TagEdit};
 use crate::core::lrc::Lyrics;
@@ -50,6 +51,9 @@ pub struct App {
     pending_covers: HashSet<String>,
     blurred: HashMap<String, Option<String>>,
     pending_blur: HashSet<String>,
+    /// The default output device for Audio info, and when it was last asked for.
+    out_device: Option<OutputDevice>,
+    device_asked: Option<std::time::Instant>,
     pub covers_rev: i32,
     pub queue_rev: i32,
     pub cfg_rev: i32,
@@ -107,6 +111,8 @@ impl App {
             pending_covers: HashSet::new(),
             blurred: HashMap::new(),
             pending_blur: HashSet::new(),
+            out_device: None,
+            device_asked: None,
             covers_rev: 0,
             queue_rev: 0,
             cfg_rev: 0,
@@ -646,6 +652,37 @@ impl App {
             }));
         }
         String::new()
+    }
+
+    /// The Audio info window's signal path (see audio_info), asking for the output device again after 3 s.
+    pub fn audio_info(&mut self) -> String {
+        if self.device_asked.is_none_or(|t| t.elapsed().as_secs_f64() > 3.0) {
+            self.device_asked = Some(std::time::Instant::now());
+            let post = self.post.clone();
+            let _ = self.pool.send(Box::new(move || {
+                let dev = audio_info::default_output_device();
+                post(Box::new(move |a| a.out_device = dev));
+            }));
+        }
+        let track = self.current_track().map(|t| (t.format(), t.effective_bitrate(), t.sample_rate));
+        let Some(p) = self.player.as_ref() else {
+            return String::new();
+        };
+        let facts = audio_info::Facts {
+            tracks: self.lib.tracks.len(),
+            track,
+            speed: p.speed,
+            pitch: p.pitch,
+            replay_gain: p.replay_gain,
+            preamp: p.preamp,
+            crossfade: p.crossfade_enabled.then_some(p.crossfade_seconds),
+            volume: p.volume,
+            muted: p.muted,
+            boost: p.boost,
+            exclusive: p.exclusive,
+        };
+        let details = p.audio_details().into_iter().collect();
+        audio_info::audio_info(&facts, &details, self.out_device.as_ref()).to_string()
     }
 
     /// The playing track's cover seed, computed off the UI thread and remembered per album.

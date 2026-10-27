@@ -214,7 +214,7 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        onOpenAudioInfo: win.showAudioInfo()
+        onOpenAudioInfo: (item) => win.showAudioInfo(item)
         onOpenAudioPanel: (item) => audioPanel.openOver(item)
         onOpenLyricsPanel: (item) => lyricsPanel.openOver(item)
     }
@@ -228,26 +228,14 @@ ApplicationWindow {
     // ── menus, panels, dialogs ──
     AudioPanel { id: audioPanel; cs: Theme.bar }
     LyricsPanel { id: lyricsPanel; cs: Theme.bar; onEditLyrics: lyricsEditor.edit(Backend.curIndex) }
+    AudioInfo { id: audioInfo }
     InfoDialog { id: infoDialog }
     TagEditor { id: tagEditor }
     LyricsEditor { id: lyricsEditor }
 
-    function showAudioInfo() {
-        const d = JSON.parse(Backend.audioDetails())
-        const t = Backend.hasTrack ? JSON.parse(Backend.trackInfo(Backend.curIndex)) : {}
-        const rows = []
-        if (t.title) rows.push(["Track", t.title + " — " + t.artist])
-        if (t.format) rows.push(["Format", t.format + (t.bitrate ? " · " + Math.round(t.bitrate / 1000) + " kb/s" : "")])
-        rows.push(["Decoder", d["audio-codec"] || d["audio-codec-name"] || "—"])
-        rows.push(["Container", d["current-demuxer"] || "—"])
-        rows.push(["Track", [d["audio-params/samplerate"] ? d["audio-params/samplerate"] + " Hz" : "", d["audio-params/format"], d["audio-params/hr-channels"]].filter(x => x).join(" · ") || "—"])
-        rows.push(["Output", [d["audio-out-params/samplerate"] ? d["audio-out-params/samplerate"] + " Hz" : "", d["audio-out-params/format"], d["audio-out-params/hr-channels"]].filter(x => x).join(" · ") || "—"])
-        rows.push(["Output device", (d["current-ao"] || "") + (d["audio-device"] && d["audio-device"] !== "auto" ? " · " + d["audio-device"] : " · System default")])
-        rows.push(["Volume", Backend.muted ? "Muted" : Math.round(Backend.volume * 100) + "%" + (Backend.boost > 100 ? " · boost " + Backend.boost + "%" : "")])
-        infoDialog.cs = Nav.npOpen ? Theme.np : Theme.lib
-        infoDialog.title = "Audio info"
-        infoDialog.rows = rows
-        infoDialog.open()
+    function showAudioInfo(item) {
+        audioInfo.cs = Nav.npOpen ? Theme.np : Theme.bar
+        audioInfo.openOver(item)
     }
     function showTrackInfo(track) {
         const t = JSON.parse(Backend.trackInfo(track))
@@ -358,7 +346,7 @@ ApplicationWindow {
             tileMenu.openAt(item, x, y)
         }
         function onEditAlbumRequested(key) { win.editAlbum(key) }
-        function onDialogRequested(name, arg) { if (name === "audioInfo") win.showAudioInfo() }
+        function onDialogRequested(name, arg) { if (name === "audioInfo") win.showAudioInfo(arg) }
     }
 
     // ── keyboard shortcuts (typing in a field never triggers them: the field takes its keys first) ──
