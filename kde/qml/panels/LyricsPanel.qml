@@ -1,43 +1,86 @@
 import QtQuick
 import Harmony
 
-// Lyrics settings: the size range, alignment, font, and editing the current track's lyrics.
+// Lyrics settings, as Flutter's: the size range (the other lines' size and the current line's), then tiles for the
+// alignment, the font and editing the current track's lyrics.
 PanelPopup {
     id: lp
     title: "Lyrics settings"
     subtitle: "Configure behavior of the “Now playing”"
+    width: 420
     signal editLyrics()
     signal pickFont()
     readonly property real small: Theme.get("np.lyricsSmall", 28)
     readonly property real big: Theme.get("np.lyricsBig", 64)
-    Text { text: "Lyrics size: " + lp.small + "/" + lp.big; color: lp.cs.fgSurface; font.pixelSize: Theme.body; font.weight: Font.Medium }
-    MSlider { cs: lp.cs; width: parent.width; from: 12; to: 96; stepSize: 1; value: lp.small; onMoved: (v) => Theme.set("np.lyricsSmall", Math.min(v, lp.big)) }
-    MSlider { cs: lp.cs; width: parent.width; from: 12; to: 96; stepSize: 1; value: lp.big; onMoved: (v) => Theme.set("np.lyricsBig", Math.max(v, lp.small)) }
-    Text { text: "Lyrics alignment"; color: lp.cs.fgSurface; font.pixelSize: Theme.body; font.weight: Font.Medium }
-    ConnectedButtonGroup {
-        cs: lp.cs
-        h: 40
-        segments: [{ value: "start", label: "Start", icon: Icons.formatAlignLeft }, { value: "center", label: "Center", icon: Icons.formatAlignCenter },
-                   { value: "end", label: "End", icon: Icons.formatAlignRight }]
-        selected: Theme.get("np.align", "start")
-        onChanged: (v) => Theme.set("np.align", v)
+    readonly property string align: Theme.get("np.align", "start")
+    readonly property var alignLabel: ({ start: "Start", center: "Center", end: "End" })
+    readonly property var alignIcon: ({ start: Icons.formatAlignLeft, center: Icons.formatAlignCenter, end: Icons.formatAlignRight })
+
+    // a full-width row: the icon on a rounded primary-container square, the title and the current choice
+    component Tile: Item {
+        id: tile
+        property string icon: ""
+        property string title: ""
+        property string sub: ""
+        signal clicked()
+        x: -20
+        width: lp.width
+        height: 64
+        StateLayer { tint: lp.cs.fgSurface; hovered: ma.containsMouse; pressed: ma.pressed }
+        Rectangle {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 48; height: 48
+            radius: Theme.lgPlus
+            color: lp.cs.primaryContainer
+            Icon { anchors.centerIn: parent; icon: tile.icon; color: lp.cs.fgPrimaryContainer }
+        }
+        Column {
+            x: 84
+            width: parent.width - x - 20
+            anchors.verticalCenter: parent.verticalCenter
+            Text { width: parent.width; text: tile.title; color: lp.cs.fgSurface; font.pixelSize: Theme.body; elide: Text.ElideRight }
+            Text { width: parent.width; text: tile.sub; color: lp.cs.fgSurfaceVariant; font.pixelSize: Theme.body; elide: Text.ElideRight }
+        }
+        MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tile.clicked() }
     }
-    SettingsRow {
-        cs: lp.cs
-        first: true
-        last: true
-        clickable: true
+
+    Text { text: "Lyrics size: " + Math.round(lp.small) + "/" + Math.round(lp.big); color: lp.cs.fgSurface; font.pixelSize: Theme.body }
+    MRangeSlider {
+        cs: lp.cs; width: parent.width; from: 12; to: 128; stepSize: 1
+        first: Math.max(12, Math.min(128, lp.small)); second: Math.max(12, Math.min(128, lp.big))
+        onMoved: (a, b) => { if (a !== lp.small) Theme.set("np.lyricsSmall", a); if (b !== lp.big) Theme.set("np.lyricsBig", b) }
+    }
+    Item {
+        width: parent.width
+        height: 18
+        Text { text: "12"; color: lp.cs.fgSurfaceVariant; font.pixelSize: Theme.body }
+        Text { anchors.right: parent.right; text: "128"; color: lp.cs.fgSurfaceVariant; font.pixelSize: Theme.body }
+    }
+    Tile {
+        id: alignTile
+        icon: lp.alignIcon[lp.align] || Icons.formatAlignLeft
+        title: "Lyrics alignment"
+        sub: lp.alignLabel[lp.align] || "Start"
+        onClicked: alignMenu.popup(alignTile, 20, alignTile.height)
+    }
+    Tile {
         icon: Icons.fontDownloadOutlined
         title: "Lyrics font family"
-        subtitle: Theme.get("np.font", "") || "Default"
+        sub: Theme.get("np.font", "") || "Default"
         onClicked: { lp.close(); lp.pickFont() }
     }
-    PillButton {
-        cs: lp.cs
-        kind: "tonal"
+    Tile {
+        visible: Backend.hasTrack
         icon: Icons.edit
-        text: "Edit lyrics"
-        enabled_: Backend.hasTrack
+        title: "Edit lyrics"
+        sub: "Type or paste lyrics for the current track"
         onClicked: { lp.close(); lp.editLyrics() }
+    }
+    HMenu {
+        id: alignMenu
+        cs: lp.cs
+        entries: ["start", "center", "end"].map(a => ({ label: lp.alignLabel[a], checked: a === lp.align, action: a }))
+        onPicked: (a) => Theme.set("np.align", a)
     }
 }
