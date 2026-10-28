@@ -82,6 +82,7 @@ ListView {
             sourceComponent: Column {
                 width: page.width
                 TileSection {
+                    view: page
                     cs: page.cs
                     title: page.kind === "search" ? "Artists" : ""
                     kind: page.kind === "search" ? "searchArtists" : ""
@@ -89,6 +90,7 @@ ListView {
                     visible: page.kind === "search" && count > 0
                 }
                 TileSection {
+                    view: page
                     cs: page.cs
                     title: "Albums"
                     kind: page.kind === "search" ? "searchAlbums" : "artistAlbums"
