@@ -14,7 +14,13 @@ Item {
     Component.onCompleted: { q.reload(); Qt.callLater(() => scrollTo(true)) }
     Connections {
         target: Backend
-        function onQueueRevChanged() { q.reload() }
+        // a reload resets the model, which would send the list back to the top: keep where it was
+        function onQueueRevChanged() {
+            const y = list.contentY
+            q.reload()
+            list.contentY = y
+            Qt.callLater(() => { list.contentY = Math.min(y, Math.max(-list.topMargin, list.contentHeight + list.bottomMargin - list.height)) })
+        }
         function onQueuePosChanged() { pane.scrollTo(false) }
     }
 
