@@ -176,6 +176,7 @@ ApplicationWindow {
                 width: parent.width
                 height: parent.height - y
                 readonly property var dest: Nav.dest
+                property string lastKind: ""
                 sourceComponent: {
                     switch (dest.kind) {
                     case "albums": case "artists": case "genres": return gridPage
@@ -183,7 +184,11 @@ ApplicationWindow {
                     default: return trackPage
                     }
                 }
-                onDestChanged: { appear.restart() }
+                // refining a search updates the results in place: fading them in again on every key felt slow
+                onDestChanged: {
+                    if (!(dest.kind === "search" && lastKind === "search")) appear.restart()
+                    lastKind = dest.kind
+                }
                 ParallelAnimation {
                     id: appear
                     NumberAnimation { target: pageLoader.item; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
