@@ -151,7 +151,9 @@ ApplicationWindow {
                     leftPadding: 52
                     rightPadding: 44
                     selectByMouse: true
-                    onTextEdited: Nav.search(text)
+                    // the results follow once typing pauses: each one costs a frame or more, so keys queued up behind them
+                    onTextEdited: searchDelay.restart()
+                    Timer { id: searchDelay; interval: 120; onTriggered: Nav.search(search.text) }
                     Keys.onEscapePressed: { focus = false; library.forceActiveFocus() }
                     background: Rectangle {
                         radius: height / 2
@@ -166,11 +168,11 @@ ApplicationWindow {
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         icon: Icons.close
-                        onClicked: { search.text = ""; Nav.search("") }
+                        onClicked: { searchDelay.stop(); search.text = ""; Nav.search("") }
                     }
                     Connections {
                         target: Nav
-                        function onStackChanged() { if (Nav.dest.kind !== "search" && search.text !== "") search.text = "" }
+                        function onStackChanged() { if (Nav.dest.kind !== "search" && search.text !== "") { searchDelay.stop(); search.text = "" } }
                     }
                 }
                 Row {
