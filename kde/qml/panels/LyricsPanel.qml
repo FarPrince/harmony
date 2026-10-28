@@ -1,8 +1,8 @@
 import QtQuick
 import Harmony
 
-// Lyrics settings, as Flutter's: the size range (the other lines' size and the current line's), then tiles for the
-// alignment, the font and editing the current track's lyrics.
+// Lyrics settings: the size range (the other lines' size and the current line's), the alignment as a button group
+// (like the background's), then tiles for the font and editing the current track's lyrics.
 PanelPopup {
     id: lp
     title: "Lyrics settings"
@@ -57,13 +57,15 @@ PanelPopup {
         Text { text: "12"; color: lp.cs.fgSurfaceVariant; font.pixelSize: Theme.body }
         Text { anchors.right: parent.right; text: "128"; color: lp.cs.fgSurfaceVariant; font.pixelSize: Theme.body }
     }
-    Tile {
-        id: alignTile
-        icon: lp.alignIcon[lp.align] || Icons.formatAlignLeft
-        title: "Lyrics alignment"
-        sub: lp.alignLabel[lp.align] || "Start"
-        onClicked: alignMenu.popup(alignTile, 20, alignTile.height)
+    Text { topPadding: 6; text: "Lyrics alignment"; color: lp.cs.fgSurface; font.pixelSize: Theme.body }
+    ConnectedButtonGroup {
+        cs: lp.cs
+        h: 40
+        segments: ["start", "center", "end"].map(a => ({ value: a, label: lp.alignLabel[a], icon: lp.alignIcon[a] }))
+        selected: lp.align
+        onChanged: (v) => Theme.set("np.align", v)
     }
+    Item { width: 1; height: 4 }
     Tile {
         icon: Icons.fontDownloadOutlined
         title: "Lyrics font family"
@@ -76,11 +78,5 @@ PanelPopup {
         title: "Edit lyrics"
         sub: "Type or paste lyrics for the current track"
         onClicked: { lp.close(); lp.editLyrics() }
-    }
-    HMenu {
-        id: alignMenu
-        cs: lp.cs
-        entries: ["start", "center", "end"].map(a => ({ label: lp.alignLabel[a], checked: a === lp.align, action: a }))
-        onPicked: (a) => Theme.set("np.align", a)
     }
 }
