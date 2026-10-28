@@ -345,6 +345,9 @@ impl Bus {
             let _ = p.can_play_changed(ctx).await;
             let _ = p.can_seek_changed(ctx).await;
             let _ = p.can_go_next_changed(ctx).await;
+            // Plasma keeps what it was told last: without these, Previous and Pause stay off from the empty start
+            let _ = p.can_go_previous_changed(ctx).await;
+            let _ = p.can_pause_changed(ctx).await;
         });
     }
 
