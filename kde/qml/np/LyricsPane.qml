@@ -81,7 +81,10 @@ Item {
                         font.pixelSize: pane.synced ? pane.big : pane.small
                         font.family: pane.family === "" ? Qt.application.font.family : pane.family
                         font.weight: pane.synced ? Font.Bold : Font.Medium
-                        lineHeight: 1.25
+                        // 1.25 × the size, as Flutter's height: 1.25 (Qt's proportional mode multiplies the font's own
+                        // line height, which already has its leading)
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: Math.round(font.pixelSize * 1.25)
                         scale: line.sc
                         transformOrigin: pane.origin
                         color: !pane.synced ? pane.cs.fgSurfaceVariant
