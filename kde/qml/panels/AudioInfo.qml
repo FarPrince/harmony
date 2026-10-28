@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import Harmony
@@ -34,7 +35,12 @@ Popup {
     }
     Timer { interval: 1000; repeat: true; running: p.visible; onTriggered: p.refresh() }
 
-    background: Rectangle { radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
+    // Flutter's elevation 6: a wide soft shadow below and a tighter one close to the edge
+    background: Item {
+        RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 6; blur: 22; color: Qt.rgba(0, 0, 0, .42) }
+        RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 2; blur: 6; color: Qt.rgba(0, 0, 0, .2) }
+        Rectangle { anchors.fill: parent; radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
+    }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.effects } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fastEffects } }
 
