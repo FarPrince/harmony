@@ -84,7 +84,7 @@ Flickable {
         id: col
         x: 24
         y: 16
-        width: Math.min(page.width - 48, 860)
+        width: page.width - 48
         Text { text: "Settings"; color: page.cs.fgSurface; font.pixelSize: Theme.displaySmall }
 
         Section { text: "Library" }
