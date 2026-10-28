@@ -51,13 +51,32 @@ ApplicationWindow {
     onNpTChanged: { Nav.npProgress = npT; Theme.npProgress = npT }
     onNpChanged: flight.start(np)
 
-    // ── Now playing's background, under everything ──
-    Loader {
+    // ── Now playing's background, under everything; a new style fades in over the old one, which then unloads ──
+    Item {
+        id: npBg
         anchors.fill: parent
-        active: win.npT > 0
         visible: win.npT > 0
         opacity: win.npT
-        sourceComponent: ({ gradient: gradientBg, images: imagesBg })[Theme.get("np.background", "frosty")] || frostyBg
+        readonly property string style: Theme.get("np.background", "frosty")
+        property Loader front: bgA
+        function comp(s) { return ({ gradient: gradientBg, images: imagesBg })[s] || frostyBg }
+        onStyleChanged: {
+            const back = front === bgA ? bgB : bgA
+            back.sourceComponent = comp(style)
+            back.z = 1
+            front.z = 0
+            back.opacity = 0
+            front = back
+            styleFade.restart()
+        }
+        Component.onCompleted: bgA.sourceComponent = comp(style) // set once, not bound: the old layer stays as it is
+        Loader { id: bgA; anchors.fill: parent; active: win.npT > 0 && sourceComponent !== null; sourceComponent: null }
+        Loader { id: bgB; anchors.fill: parent; active: win.npT > 0 && sourceComponent !== null; sourceComponent: null }
+        SequentialAnimation {
+            id: styleFade
+            NumberAnimation { target: npBg.front; property: "opacity"; to: 1; duration: 700; easing.type: Easing.InOutCubic }
+            ScriptAction { script: (npBg.front === bgA ? bgB : bgA).sourceComponent = null }
+        }
     }
     Component { id: frostyBg; FrostyBackground { running: win.np } }
     Component { id: imagesBg; ImagesBackground { running: win.np } }
