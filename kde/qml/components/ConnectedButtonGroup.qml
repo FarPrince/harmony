@@ -55,9 +55,12 @@ Row {
                     visible: width > 0
                 }
             }
-            Rectangle {
+            Rectangle { // the state layer, in the segment's own shape
                 anchors.fill: parent
-                radius: seg.inner
+                topLeftRadius: seg.first ? seg.outer : seg.inner
+                bottomLeftRadius: topLeftRadius
+                topRightRadius: seg.last ? seg.outer : seg.inner
+                bottomRightRadius: topRightRadius
                 color: seg.fg
                 opacity: ma.pressed ? 0.12 : ma.containsMouse ? 0.08 : 0
             }
