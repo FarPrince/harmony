@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import Harmony
 
-// A floating panel that opens above the play bar button that opened it.
+// A floating panel that opens just above the item that opened it (the play bar's dock), right-aligned with it.
 Popup {
     id: p
     property QtObject cs: Theme.lib
@@ -20,9 +20,9 @@ Popup {
         const pt = item.mapToItem(null, item.width, 0)
         const w = parent ? parent.width : 1200
         x = Math.max(12, Math.min(w - width - 12, pt.x - width))
-        y = Math.max(12, pt.y - height - 12)
+        y = Math.max(12, pt.y - height - 8)
         open()
-        Qt.callLater(() => { y = Math.max(12, pt.y - height - 12) })
+        Qt.callLater(() => { y = Math.max(12, pt.y - height - 8) })
     }
     background: Rectangle { radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.effects } }

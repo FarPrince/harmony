@@ -12,7 +12,7 @@ Popup {
     parent: T.Overlay.overlay
     padding: 0
     width: 400
-    height: Math.min(implicitHeight, parent ? parent.height - 24 : 800)
+    height: Math.min(implicitHeight, (anchorY > 0 ? anchorY : (parent ? parent.height : 800)) - 20)
     modal: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -20,9 +20,10 @@ Popup {
         const s = Backend.audioInfo()
         if (s !== "") info = JSON.parse(s)
     }
-    /// Above (or beside) the button that opened it, like the control panel; kept inside the window as it grows.
+    /// Just above the item that opened it (the play bar's dock, or Now playing's format chip), right-aligned with it;
+    /// taller than the room there, it scrolls.
     property real anchorY: 0
-    y: Math.max(12, Math.min(anchorY - height - 12, (parent ? parent.height : 800) - height - 12))
+    y: Math.max(12, Math.min(anchorY - height - 8, (parent ? parent.height : 800) - height - 12))
     function openOver(item) {
         refresh()
         const pt = item.mapToItem(null, item.width, 0)
