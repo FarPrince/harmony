@@ -224,6 +224,21 @@ ApplicationWindow {
     // the cover, title and artists gliding between the play bar and Now playing, over both
     Flight { id: flight; anchors.fill: parent }
 
+    // a press anywhere outside the search field takes the keyboard focus back from it (as Escape does), so Space
+    // plays and pauses again instead of typing into the field; the press itself still reaches what is under it
+    Item {
+        anchors.fill: parent
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: {
+                if (!active || !search.activeFocus) return
+                const p = search.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
+                if (!search.contains(p)) { search.focus = false; library.forceActiveFocus() }
+            }
+        }
+    }
+
     Toast {
         id: toast
         x: 24
