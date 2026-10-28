@@ -59,6 +59,7 @@ PanelPopup {
     }
     Text { topPadding: 6; text: "Lyrics alignment"; color: lp.cs.fgSurface; font.pixelSize: Theme.body }
     ConnectedButtonGroup {
+        anchors.horizontalCenter: parent.horizontalCenter
         cs: lp.cs
         h: 40
         segments: ["start", "center", "end"].map(a => ({ value: a, label: lp.alignLabel[a], icon: lp.alignIcon[a] }))
