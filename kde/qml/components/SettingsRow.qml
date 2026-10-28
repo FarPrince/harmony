@@ -16,20 +16,24 @@ Item {
     signal clicked()
     width: parent ? parent.width : 400
     implicitHeight: Math.max(64, col.implicitHeight + 24)
+    // the top half carries the top corners, the bottom half the bottom ones
     Item {
-        anchors.fill: parent
+        width: parent.width
+        height: Math.ceil(parent.height / 2)
         clip: true
         Rectangle {
-            width: parent.width; height: parent.height + Theme.xl
+            width: parent.width; height: r.height + Theme.xl
             radius: r.first ? Theme.xl : Theme.xs + 1
             color: r.cs.surfaceContainer
         }
     }
     Item {
-        anchors.fill: parent
+        y: Math.floor(parent.height / 2)
+        width: parent.width
+        height: parent.height - y
         clip: true
         Rectangle {
-            y: -Theme.xl; width: parent.width; height: parent.height + Theme.xl
+            y: parent.height - height; width: parent.width; height: r.height + Theme.xl
             radius: r.last ? Theme.xl : Theme.xs + 1
             color: r.cs.surfaceContainer
         }
