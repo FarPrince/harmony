@@ -231,7 +231,8 @@ ApplicationWindow {
     }
 
     // ── menus, panels, dialogs ──
-    AudioPanel { id: audioPanel; cs: Theme.bar }
+    AudioPanel { id: audioPanel; cs: Theme.bar; onEditImages: { bgImagesDialog.cs = Nav.npOpen ? Theme.np : Theme.lib; bgImagesDialog.open() } }
+    BgImagesDialog { id: bgImagesDialog }
     LyricsPanel { id: lyricsPanel; cs: Theme.bar; onEditLyrics: lyricsEditor.edit(Backend.curIndex); onPickFont: { fontPicker.cs = Nav.npOpen ? Theme.np : Theme.lib; fontPicker.pick() } }
     FontPicker { id: fontPicker }
     AudioInfo { id: audioInfo }
