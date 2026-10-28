@@ -5,6 +5,7 @@ import Harmony
 // Albums, Artists or Genres: a sortable grid of tiles.
 GridView {
     id: grid
+    WheelScroll { flick: grid }
     property QtObject cs: Theme.lib
     property string kind: "albums"
     readonly property string tileKind: kind === "albums" ? "album" : kind === "artists" ? "artist" : "genre"

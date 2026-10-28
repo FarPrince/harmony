@@ -114,6 +114,8 @@ Item {
             ToolTip.text: side.extended ? "Collapse sidebar" : "Expand sidebar"
         }
         ListView {
+            id: navList
+            WheelScroll { flick: navList }
             width: parent.width
             height: parent.height - 64 - 56
             clip: true

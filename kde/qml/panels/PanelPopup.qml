@@ -32,6 +32,8 @@ Popup {
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.effects } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fastEffects } }
     contentItem: Flickable {
+        id: fl
+        WheelScroll { flick: fl }
         implicitHeight: col.height
         contentHeight: col.height
         clip: true

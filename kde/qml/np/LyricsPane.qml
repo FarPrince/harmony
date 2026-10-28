@@ -41,6 +41,7 @@ Item {
 
     Flickable {
         id: flick
+        WheelScroll { id: wheel; flick: flick; onScrolled: { pane.userUntil = Date.now() + 3000; glide.stop() } }
         anchors.fill: parent
         visible: Backend.hasLyrics && Backend.lyricsLines.length > 0
         clip: true
@@ -48,7 +49,7 @@ Item {
         contentHeight: col.height
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
-        ScrollBar.vertical: ScrollBar { width: 6; policy: flick.moving ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        ScrollBar.vertical: ScrollBar { width: 6; policy: flick.moving || wheel.active ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         onMovementStarted: pane.userUntil = Date.now() + 3000
         onMovementEnded: pane.userUntil = Date.now() + 3000
 

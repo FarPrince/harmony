@@ -44,6 +44,7 @@ Item {
 
     ListView {
         id: list
+        WheelScroll { id: wheel; flick: list; onScrolled: scroller.stop() }
         anchors.fill: parent
         visible: q.count > 0
         clip: true
@@ -52,7 +53,7 @@ Item {
         bottomMargin: pane.height - pane.anchorY
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 300
-        ScrollBar.vertical: ScrollBar { width: 6; policy: list.moving ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        ScrollBar.vertical: ScrollBar { width: 6; policy: list.moving || wheel.active ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         NumberAnimation { id: scroller; target: list; property: "contentY"; duration: 450; easing.type: Easing.OutCubic }
         readonly property real numWidth: numMetrics.width + 1
         TextMetrics { id: numMetrics; font.pixelSize: 12; text: String(q.count) }

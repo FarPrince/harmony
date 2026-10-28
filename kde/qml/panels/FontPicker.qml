@@ -48,6 +48,7 @@ Popup {
         }
         ListView {
             id: list
+            WheelScroll { flick: list }
             width: parent.width
             height: d.availableHeight - y - 52
             clip: true

@@ -37,6 +37,8 @@ Popup {
             wrapMode: Text.Wrap
         }
         ListView {
+            id: imgList
+            WheelScroll { flick: imgList }
             visible: d.images.length > 0
             width: parent.width
             height: Math.min(contentHeight, (d.parent ? d.parent.height : 800) - 260)

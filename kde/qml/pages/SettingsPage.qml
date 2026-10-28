@@ -7,6 +7,7 @@ import Harmony
 // playing, statistics tiles, the keyboard shortcuts and about. Every switch writes config.json straight away.
 Flickable {
     id: page
+    WheelScroll { flick: page }
     property QtObject cs: Theme.lib
     clip: true
     contentHeight: col.height + 48

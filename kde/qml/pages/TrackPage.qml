@@ -6,6 +6,7 @@ import Harmony
 // kind: tracks, added, recent, most, album, artist, genre, search.
 ListView {
     id: page
+    WheelScroll { flick: page }
     property QtObject cs: Theme.lib
     property string kind: "tracks"
     property string arg: ""
