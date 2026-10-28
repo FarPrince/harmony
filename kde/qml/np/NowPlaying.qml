@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Harmony
 
 // Now playing: the cover and its details on the left, lyrics or the queue on the right. The background and the dark
@@ -26,14 +27,14 @@ Item {
                 width: parent.width
                 height: left.art
                 opacity: Nav.flying ? 0 : 1
-                Rectangle { // the shadow: a soft darker rounded square under the cover
+                RectangularShadow { // Flutter's: black at 40%, blur 30, 12 px down
                     anchors.centerIn: parent
-                    anchors.verticalCenterOffset: 12
-                    width: left.art + 20
-                    height: left.art + 20
-                    radius: Theme.xl + 10
-                    color: Qt.rgba(0, 0, 0, .18)
-                    Rectangle { anchors.fill: parent; anchors.margins: 8; radius: Theme.xl + 4; color: Qt.rgba(0, 0, 0, .2) }
+                    width: left.art
+                    height: left.art
+                    radius: Theme.xl
+                    offset.y: 12
+                    blur: 30
+                    color: Qt.rgba(0, 0, 0, .4)
                 }
                 CoverArt {
                     anchors.centerIn: parent
