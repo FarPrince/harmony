@@ -25,7 +25,13 @@ Popup {
     /// taller than the room there, it scrolls.
     property real anchorY: 0
     y: Math.max(12, Math.min(anchorY - height - 8, (parent ? parent.height : 800) - height - 12))
+    // its button toggles it: the press on the button already closed it (a press outside), so the click that follows
+    // must not open it again
+    property real closedAt: 0
+    onAboutToHide: closedAt = Date.now()
     function openOver(item) {
+        if (opened) { close(); return }
+        if (Date.now() - closedAt < 500) return
         refresh()
         const pt = item.mapToItem(null, item.width, 0)
         const w = parent ? parent.width : 1200

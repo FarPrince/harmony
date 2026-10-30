@@ -22,7 +22,13 @@ Popup {
     property real anchorY: 0
     height: Math.min(implicitHeight, Math.max(160, anchorY - 20))
     y: Math.max(12, anchorY - height - 8)
+    // its button toggles it: the press on the button already closed it (a press outside), so the click that follows
+    // must not open it again
+    property real closedAt: 0
+    onAboutToHide: closedAt = Date.now()
     function openOver(item) {
+        if (opened) { close(); return }
+        if (Date.now() - closedAt < 500) return
         const pt = item.mapToItem(null, item.width, 0)
         const w = parent ? parent.width : 1200
         x = Math.max(12, Math.min(w - width - 12, pt.x - width))
