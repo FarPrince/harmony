@@ -154,7 +154,7 @@ impl App {
     }
 
     /// Saves the charts, graphs and clouds (keeping the last 12 custom ranges of each) and the artists' tags.
-    fn charts_save(&mut self) {
+    pub(super) fn charts_save(&mut self) {
         fn trim<T>(m: &mut HashMap<String, T>, at: impl Fn(&T) -> i64) {
             let mut custom: Vec<(i64, String)> = m.iter().filter(|(k, _)| k.contains("custom:")).map(|(k, v)| (at(v), k.clone())).collect();
             custom.sort();
@@ -220,6 +220,8 @@ impl App {
         if self.charts_mode() != "report" {
             self.charts_fetch_graph(&span, force);
             self.charts_fetch_tags(&span, force);
+        } else {
+            self.report_load(force);
         }
     }
 
@@ -382,6 +384,8 @@ impl App {
                 );
             }
         }
+        let report = if mode == "report" { self.report_json() } else { Value::Null };
+        let busy = !self.charts.busy.is_empty() || report["loading"] == json!(true) || report["scanning"] == json!(true);
         let g = self.charts.graphs.get(&sk);
         let tags: Vec<Value> = self
             .charts
@@ -392,13 +396,14 @@ impl App {
         let ch = &self.charts;
         json!({
             "connected": true,
+            "report": report,
             "user": self.fm_user(),
             "mode": mode,
             "period": span.period,
             "from": span.from.map(|_| self.lib.cfg_str("charts.from", "")),
             "to": span.to.map(|_| self.lib.cfg_str("charts.to", "")),
             "registered": self.fm_registered(),
-            "busy": !ch.busy.is_empty(),
+            "busy": busy,
             "kinds": kinds,
             "graph": {
                 "bars": g.map(|g| g.bars.iter().map(|b| json!({ "from": b.0, "to": b.1, "count": b.2 })).collect::<Vec<_>>()),

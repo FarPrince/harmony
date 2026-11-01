@@ -1,8 +1,9 @@
 // The Charts page's data, as the Flutter version's: the user's top artists, albums and tracks of a period or of a range
 // of days, how far each moved since the period before, the scrobbles per slice of the period, and the tags of the
 // artists played most. Times are Unix seconds, and days are the local calendar's.
-use super::lastfm::{self, image, int, maps, text, FmError, Keys};
+use super::lastfm::{self, image, int, maps, text, FmEntry, FmError, Keys};
 use super::model::{days_from_civil, local_date};
+use super::report::{Scan, ScanBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -641,6 +642,127 @@ impl Client {
             previous_total,
             previous: back.map(|_| before.to_vec()),
         })
+    }
+
+    /// The whole chart of a named period, not just the top: a thousand to a page, up to 40 pages, the pages after the
+    /// first three at a time.
+    pub fn top_chart_all(&self, kind: &str, span: &Span) -> Result<Vec<ChartRow>, FmError> {
+        let page = |n: usize| {
+            let p = vec![("period".into(), span.api_name().into()), ("limit".into(), WEEKLY_CAP.to_string()), ("page".into(), n.to_string())];
+            self.get(method(kind, false), p, 60)
+        };
+        let first = page(1)?;
+        let pages = int(first.get(format!("top{}s", item(kind))).and_then(|b| b.get("@attr")).and_then(|a| a.get("totalPages")))
+            .unwrap_or(1)
+            .clamp(1, 40) as usize;
+        let rest = par(pages - 1, 3, |i| page(i + 2).map(|j| parse_chart(kind, &j)))?;
+        let mut rows = parse_chart(kind, &first);
+        rows.extend(rest.into_iter().flatten());
+        Ok(rows)
+    }
+
+    /// The scrobble made first between [from] and [to] (the last page of a page-size-one listing, which is newest
+    /// first); [total] is how many there are, when known.
+    pub fn first_scrobble(&self, from: i64, to: i64, total: Option<i64>) -> Result<Option<FmEntry>, FmError> {
+        let total = match total {
+            Some(t) => t,
+            None => self.scrobbles_in(from, to)?,
+        };
+        if total == 0 {
+            return Ok(None);
+        }
+        let p = vec![
+            ("from".into(), from.to_string()),
+            ("to".into(), to.to_string()),
+            ("limit".into(), "1".into()),
+            ("page".into(), total.to_string()),
+        ];
+        let j = self.get("user.getRecentTracks", p, 30)?;
+        Ok(maps(j["recenttracks"].get("track")).into_iter().map(lastfm::recent_entry).find(|e| !e.now_playing))
+    }
+
+    /// How many tracks were loved between [from] and [to]: the loved tracks come newest first, so pages are read until
+    /// past [from]; for all time the total Last.fm states.
+    pub fn loved_between(&self, from: i64, to: i64, all: bool) -> Result<i64, FmError> {
+        let mut n = 0;
+        for page in 1..=25 {
+            let j = self.get("user.getLovedTracks", vec![("limit".into(), "200".into()), ("page".into(), page.to_string())], 30)?;
+            let b = &j["lovedtracks"];
+            let tracks = maps(b.get("track"));
+            if all {
+                return Ok(int(b["@attr"].get("total")).unwrap_or(tracks.len() as i64));
+            }
+            let mut past = false;
+            for t in &tracks {
+                let at = int(t.get("date").and_then(|d| d.get("uts"))).unwrap_or(0);
+                if at < from {
+                    past = true;
+                    break;
+                }
+                if at < to {
+                    n += 1;
+                }
+            }
+            if past || page >= int(b["@attr"].get("totalPages")).unwrap_or(1) {
+                break;
+            }
+        }
+        Ok(n)
+    }
+
+    /// How long a track is on average: the plays-weighted mean of the lengths Last.fm knows of the top 200 of all time.
+    pub fn average_track_seconds(&self) -> Result<Option<f64>, FmError> {
+        let p = vec![("period".into(), "overall".into()), ("limit".into(), "200".into())];
+        let j = self.get("user.getTopTracks", p, 30)?;
+        let (mut plays, mut secs) = (0i64, 0.0);
+        for t in maps(j["toptracks"].get("track")) {
+            let (d, n) = (int(t.get("duration")).unwrap_or(0), int(t.get("playcount")).unwrap_or(0));
+            if d > 0 && n > 0 {
+                plays += n;
+                secs += (d * n) as f64;
+            }
+        }
+        Ok(if plays == 0 { None } else { Some(secs / plays as f64) })
+    }
+
+    /// Reads every scrobble between [start] and [end], 200 to a page and three pages at a time, and counts when they were
+    /// made. [progress] hears the pages done of how many; [cancelled] stops it (it then fails with -3).
+    pub fn scan(&self, start: i64, end: i64, progress: &(dyn Fn(usize, usize) + Sync), cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Scan, FmError> {
+        let b = Mutex::new(ScanBuilder::default());
+        let read = |n: usize| -> Result<i64, FmError> {
+            let p = vec![
+                ("from".into(), start.to_string()),
+                ("to".into(), end.to_string()),
+                ("limit".into(), "200".into()),
+                ("page".into(), n.to_string()),
+            ];
+            let j = retry(|| self.get("user.getRecentTracks", p.clone(), 30), 2000, 5, cancelled)?;
+            let mut g = b.lock().unwrap();
+            for t in maps(j["recenttracks"].get("track")) {
+                if t.get("@attr").and_then(|a| a.get("nowplaying")).and_then(Value::as_str) == Some("true") {
+                    continue;
+                }
+                if let Some(ts) = int(t.get("date").and_then(|d| d.get("uts"))) {
+                    g.add(ts);
+                }
+            }
+            Ok(int(j["recenttracks"]["@attr"].get("totalPages")).unwrap_or(1).max(1))
+        };
+        let pages = read(1)? as usize;
+        let done = AtomicUsize::new(1);
+        progress(1, pages);
+        par(pages - 1, 3, |i| {
+            if cancelled() {
+                return Err(FmError::new(-3, "Cancelled"));
+            }
+            read(i + 2)?;
+            progress(done.fetch_add(1, Ordering::SeqCst) + 1, pages);
+            Ok(())
+        })?;
+        if cancelled() {
+            return Err(FmError::new(-3, "Cancelled"));
+        }
+        Ok(b.into_inner().unwrap().build(super::model::now_ms()))
     }
 
     /// The tags of an artist, each with how strongly it is tied to it.

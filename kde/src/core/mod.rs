@@ -11,4 +11,5 @@ pub mod mpv;
 pub mod palette;
 pub mod player;
 pub mod queue;
+pub mod report;
 pub mod store;

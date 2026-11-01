@@ -19,6 +19,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 mod charts;
+mod report;
 
 pub type Job = Box<dyn FnOnce(&mut App) + Send>;
 pub type Post = Arc<dyn Fn(Job) + Send + Sync>;
@@ -112,6 +113,7 @@ pub struct App {
     fm_covers_waiting: VecDeque<(String, String, String)>,
     /// The Charts page (see app/charts.rs); charts_rev changes with anything it shows.
     charts: charts::ChartsState,
+    report: report::ReportState,
     pub charts_rev: i32,
 }
 
@@ -195,6 +197,7 @@ impl App {
             fm_covers_busy: 0,
             fm_covers_waiting: VecDeque::new(),
             charts: Default::default(),
+            report: Default::default(),
             charts_rev: 0,
         };
         app.desktop_accent = palette::kdeglobals_accent();
