@@ -4,6 +4,7 @@
 use crate::core::artist_images::{self, Lookup};
 use crate::core::audio_info::{self, OutputDevice};
 use crate::core::dbus::{Bus, Command, MprisState};
+use crate::core::lastfm::{self, FmError, Pending};
 use crate::core::library::{self, Library, TagEdit};
 use crate::core::lrc::Lyrics;
 use crate::core::model::{fmt_time, Track};
@@ -78,6 +79,20 @@ pub struct App {
     pub quit_requested: bool,
     pub toast: String,
     pub toast_rev: i32,
+
+    /// Last.fm: what Settings shows changed (fm_rev), the queue being sent (and whether to go again after), the sign-in
+    /// under way (its token once Last.fm gave one, and what to tell the user), the last scrobbling error and the
+    /// profile totals.
+    pub fm_rev: i32,
+    fm_flushing: bool,
+    fm_again: bool,
+    fm_busy: bool,
+    fm_token: Option<String>,
+    fm_message: Option<String>,
+    fm_error: Option<String>,
+    fm_stats: Option<Value>,
+    fm_stats_loading: bool,
+    fm_stats_error: Option<String>,
 }
 
 impl App {
@@ -139,6 +154,16 @@ impl App {
             quit_requested: false,
             toast: String::new(),
             toast_rev: 0,
+            fm_rev: 0,
+            fm_flushing: false,
+            fm_again: false,
+            fm_busy: false,
+            fm_token: None,
+            fm_message: None,
+            fm_error: None,
+            fm_stats: None,
+            fm_stats_loading: false,
+            fm_stats_error: None,
         };
         app.desktop_accent = palette::kdeglobals_accent();
 
@@ -182,6 +207,8 @@ impl App {
             }
         }
         app.restoring = false;
+        app.fm_load_cached_stats();
+        app.fm_flush(); // anything queued while offline
         app.index_lyrics();
         if !app.lib.folders.is_empty() && app.lib.cfg_bool("refreshOnStart", true) {
             app.scan(false);
@@ -298,6 +325,7 @@ impl App {
                     self.load_lyrics(t);
                     self.update_dynamic_seed();
                     self.shown_position = self.player.as_ref().map_or(0.0, |p| p.position);
+                    self.fm_now_playing(t);
                 }
                 Effect::CountPlay(t) => {
                     if t < self.lib.tracks.len() {
@@ -305,7 +333,7 @@ impl App {
                         self.save_soon();
                     }
                 }
-                Effect::Scrobble(..) => {} // Last.fm is not part of this port yet
+                Effect::Scrobble(t, started) => self.fm_scrobble(t, started),
             }
         }
     }
@@ -942,6 +970,290 @@ impl App {
     pub fn show_toast(&mut self, msg: &str) {
         self.toast = msg.to_string();
         self.toast_rev += 1;
+    }
+
+    // ── Last.fm ──
+    // HARMONY_LASTFM points every call at another server (a fake one in tests); the sign-in page is then its auth/ and
+    // no browser is opened.
+    fn fm_base() -> (String, String, bool) {
+        match std::env::var("HARMONY_LASTFM") {
+            Ok(b) if !b.is_empty() => (b.clone(), format!("{b}auth/"), false),
+            _ => (lastfm::API.into(), lastfm::AUTH.into(), true),
+        }
+    }
+    fn fm_keys(&self) -> lastfm::Keys {
+        lastfm::Keys {
+            api_key: self.lib.cfg_str("lastfm.apiKey", ""),
+            secret: self.lib.cfg_str("lastfm.secret", ""),
+            session: self.lib.cfg_str("lastfm.session", ""),
+        }
+    }
+    pub fn fm_connected(&self) -> bool {
+        let k = self.fm_keys();
+        !k.api_key.is_empty() && !k.secret.is_empty() && !k.session.is_empty()
+    }
+    fn fm_user(&self) -> String {
+        self.lib.cfg_str("lastfm.user", "")
+    }
+    fn fm_queue(&self) -> Vec<Pending> {
+        self.lib
+            .cfg
+            .get("lastfm.queue")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default()
+    }
+    fn fm_save_queue(&mut self, q: &[Pending]) {
+        let v = serde_json::to_value(&q[..q.len().min(500)]).unwrap_or(Value::Array(vec![]));
+        self.cfg_set("lastfm.queue", v);
+    }
+    fn fm_changed(&mut self) {
+        self.fm_rev += 1;
+    }
+
+    /// Runs a call on a thread of its own and hands the reply to [then] on the UI thread.
+    fn fm_call(
+        &self,
+        method: &'static str,
+        params: Vec<(String, String)>,
+        post: bool,
+        signed: bool,
+        then: impl FnOnce(&mut App, Result<Value, FmError>) + Send + 'static,
+    ) {
+        let (base, ..) = App::fm_base();
+        let keys = self.fm_keys();
+        let p = self.post.clone();
+        std::thread::spawn(move || {
+            let r = lastfm::call(&base, &keys, method, params, post, signed);
+            p(Box::new(move |a: &mut App| then(a, r)));
+        });
+    }
+
+    /// What Settings shows (JSON).
+    pub fn fm_json(&self) -> String {
+        let k = self.fm_keys();
+        json!({
+            "hasKeys": !k.api_key.is_empty() && !k.secret.is_empty(),
+            "connected": self.fm_connected(),
+            "user": self.fm_user(),
+            "pending": self.fm_queue().len(),
+            "busy": self.fm_busy,
+            "waiting": self.fm_token.is_some(),
+            "message": self.fm_message,
+            "error": self.fm_error,
+            "stats": self.fm_stats,
+            "statsLoading": self.fm_stats_loading,
+            "statsError": self.fm_stats_error,
+        })
+        .to_string()
+    }
+
+    pub fn fm_set_keys(&mut self, key: &str, secret: &str) {
+        self.cfg_set("lastfm.apiKey", json!(key.trim()));
+        self.cfg_set("lastfm.secret", json!(secret.trim()));
+        self.fm_changed();
+    }
+
+    /// Sign-in, first half: a token, and the page where the user approves it.
+    pub fn fm_connect(&mut self) {
+        if self.fm_busy {
+            return;
+        }
+        self.fm_busy = true;
+        self.fm_message = None;
+        self.fm_changed();
+        self.fm_call("auth.getToken", vec![], false, true, |a, r| {
+            a.fm_busy = false;
+            match r.map(|j| j["token"].as_str().unwrap_or_default().to_string()) {
+                Ok(token) if !token.is_empty() => {
+                    let (_, auth, browser) = App::fm_base();
+                    let url = lastfm::auth_url(&auth, &a.fm_keys().api_key, &token);
+                    if browser {
+                        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                    } else {
+                        eprintln!("Last.fm sign-in page: {url}");
+                    }
+                    a.fm_token = Some(token);
+                    a.fm_message = Some(format!(
+                        "Approve access in your browser, then press “finish”. If it did not open, visit: {url}"
+                    ));
+                }
+                Ok(_) => a.fm_message = Some("Bad response (no token)".into()),
+                Err(e) => a.fm_message = Some(e.message),
+            }
+            a.fm_changed();
+        });
+    }
+
+    /// Sign-in, second half: the approved token becomes a session.
+    pub fn fm_finish(&mut self) {
+        let Some(token) = self.fm_token.clone() else { return };
+        if self.fm_busy {
+            return;
+        }
+        self.fm_busy = true;
+        self.fm_message = None;
+        self.fm_changed();
+        self.fm_call("auth.getSession", vec![("token".into(), token)], false, true, |a, r| {
+            a.fm_busy = false;
+            let s = r.as_ref().ok().map(|j| &j["session"]);
+            match (s.and_then(|s| s["key"].as_str()), s.and_then(|s| s["name"].as_str()), &r) {
+                (Some(key), Some(name), _) => {
+                    let (key, name) = (key.to_string(), name.to_string());
+                    a.cfg_set("lastfm.session", json!(key));
+                    a.cfg_set("lastfm.user", json!(name));
+                    a.fm_token = None;
+                    a.fm_error = None;
+                    a.fm_flush();
+                    a.fm_refresh_stats();
+                }
+                (_, _, Err(e)) => a.fm_message = Some(e.message.clone()),
+                _ => a.fm_message = Some("Bad response (no session)".into()),
+            }
+            a.fm_changed();
+        });
+    }
+
+    pub fn fm_disconnect(&mut self) {
+        self.cfg_set("lastfm.session", json!(""));
+        self.cfg_set("lastfm.user", json!(""));
+        self.fm_stats = None;
+        self.fm_stats_error = None;
+        self.fm_error = None;
+        self.fm_changed();
+    }
+
+    fn fm_note_error(&mut self, e: &FmError) {
+        eprintln!("Last.fm: {e}");
+        self.fm_error = Some(e.to_string());
+        if e.code == 9 {
+            self.cfg_set("lastfm.session", json!("")); // the session was revoked
+        }
+        self.fm_changed();
+    }
+
+    fn fm_now_playing(&mut self, t: usize) {
+        if !self.lib.cfg_bool("lastfm.enabled", true) || !self.fm_connected() {
+            return;
+        }
+        let Some(tr) = self.lib.tracks.get(t) else { return };
+        let p = lastfm::now_playing_params(&tr.artist, &tr.title, &tr.album, tr.duration, &self.fm_keys().session);
+        // best effort, never queued
+        self.fm_call("track.updateNowPlaying", p, true, true, |a, r| {
+            if let Err(e) = r {
+                a.fm_note_error(&e);
+            }
+        });
+    }
+
+    /// The track passed its scrobble point (half its length or 4 minutes): queued, then sent.
+    fn fm_scrobble(&mut self, t: usize, started: i64) {
+        if !self.lib.cfg_bool("lastfm.enabled", true) || !self.fm_connected() {
+            return;
+        }
+        let Some(tr) = self.lib.tracks.get(t) else { return };
+        if tr.duration <= 30.0 {
+            return;
+        }
+        let mut q = self.fm_queue();
+        q.push(Pending {
+            artist: tr.artist.clone(),
+            track: tr.title.clone(),
+            album: tr.album.clone(),
+            timestamp: started,
+            duration: tr.duration.round() as i64,
+        });
+        self.fm_save_queue(&q);
+        self.fm_changed();
+        self.fm_flush();
+    }
+
+    /// Sends the queue, 50 plays at a time. Being offline or Last.fm's trouble keeps them for later; a revoked session
+    /// keeps them until the user connects again; any other refusal drops that batch so it can't wedge the queue.
+    pub fn fm_flush(&mut self) {
+        if self.fm_flushing {
+            self.fm_again = true;
+            return;
+        }
+        if !self.fm_connected() {
+            return;
+        }
+        let q = self.fm_queue();
+        if q.is_empty() {
+            return;
+        }
+        let n = q.len().min(50);
+        let p = lastfm::scrobble_params(&q[..n], &self.fm_keys().session);
+        self.fm_flushing = true;
+        self.fm_call("track.scrobble", p, true, true, move |a, r| {
+            a.fm_flushing = false;
+            let go_on = match r {
+                Ok(_) => {
+                    a.fm_error = None;
+                    true
+                }
+                Err(e) => {
+                    a.fm_note_error(&e);
+                    !(e.code == 9 || e.code < 0 || e.momentary())
+                }
+            };
+            if go_on {
+                // dropped from the queue as it is now: plays may have been added meanwhile
+                let mut q = a.fm_queue();
+                q.drain(..n.min(q.len()));
+                a.fm_save_queue(&q);
+            }
+            a.fm_changed();
+            if go_on || std::mem::take(&mut a.fm_again) {
+                a.fm_again = false;
+                a.fm_flush();
+            }
+        });
+    }
+
+    fn fm_load_cached_stats(&mut self) {
+        let user = self.fm_user();
+        if let Some(j) = self.lib.store.read("lastfm_stats") {
+            if !user.is_empty() && j["user"].as_str() == Some(user.as_str()) && j["stats"].is_object() {
+                self.fm_stats = Some(j["stats"].clone());
+            }
+        }
+    }
+
+    /// The profile totals again when they are over 10 minutes old (Settings asks as it opens).
+    pub fn fm_refresh_stats_if_stale(&mut self) {
+        let at = self.fm_stats.as_ref().and_then(|s| s["at"].as_i64()).unwrap_or(0);
+        if crate::core::model::now_ms() - at >= 10 * 60 * 1000 {
+            self.fm_refresh_stats();
+        }
+    }
+
+    pub fn fm_refresh_stats(&mut self) {
+        if !self.fm_connected() || self.fm_stats_loading {
+            return;
+        }
+        let user = self.fm_user();
+        self.fm_stats_loading = true;
+        self.fm_stats_error = None;
+        self.fm_changed();
+        let u = user.clone();
+        self.fm_call("user.getInfo", vec![("user".into(), user)], false, false, move |a, r| {
+            a.fm_stats_loading = false;
+            if a.fm_user() == u {
+                match r {
+                    Ok(j) if j["user"].is_object() => {
+                        let st = lastfm::user_stats(&j["user"], crate::core::model::now_ms());
+                        a.lib.store.write("lastfm_stats", &json!({ "user": u, "stats": st }));
+                        a.fm_stats = Some(st);
+                    }
+                    Ok(_) => a.fm_stats_error = Some("User not found".into()),
+                    Err(e) => {
+                        eprintln!("Last.fm: {e}");
+                        a.fm_stats_error = Some(e.message);
+                    }
+                }
+            }
+            a.fm_changed();
+        });
     }
 
     pub fn replay_gain_index(&self) -> i32 {

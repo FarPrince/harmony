@@ -87,6 +87,7 @@ pub mod qobject {
         #[qproperty(bool, window_active)]
         #[qproperty(i32, toast_rev)]
         #[qproperty(QString, toast_text)]
+        #[qproperty(QString, lastfm)]
         #[qproperty(i32, raise_rev)]
         #[qproperty(bool, quitting)]
         type Backend = super::BackendRust;
@@ -217,6 +218,23 @@ pub mod qobject {
         fn desktop_accent(self: &Backend) -> QString;
         #[qinvokable]
         fn toast(self: Pin<&mut Backend>, msg: &QString);
+
+        // Last.fm (Settings): the state is the `lastfm` property (JSON)
+        #[qinvokable]
+        #[cxx_name = "fmSetKeys"]
+        fn fm_set_keys(self: Pin<&mut Backend>, key: &QString, secret: &QString);
+        #[qinvokable]
+        #[cxx_name = "fmConnect"]
+        fn fm_connect(self: Pin<&mut Backend>);
+        #[qinvokable]
+        #[cxx_name = "fmFinish"]
+        fn fm_finish(self: Pin<&mut Backend>);
+        #[qinvokable]
+        #[cxx_name = "fmDisconnect"]
+        fn fm_disconnect(self: Pin<&mut Backend>);
+        #[qinvokable]
+        #[cxx_name = "fmRefreshStats"]
+        fn fm_refresh_stats(self: Pin<&mut Backend>, only_if_stale: bool);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -428,11 +446,13 @@ pub struct BackendRust {
     window_active: bool,
     toast_rev: i32,
     toast_text: QString,
+    lastfm: QString,
     raise_rev: i32,
     quitting: bool,
     // what the last sync saw, so the big values are only rebuilt when they change
     seen_lyrics: Option<(usize, usize)>,
     seen_scheme: Option<(u64, i32)>,
+    seen_fm: Option<i32>,
 }
 
 /// What the UI shows, read from the app in one go.
@@ -486,6 +506,7 @@ struct Snapshot {
     toast: Option<(i32, String)>,
     raise: bool,
     quit: bool,
+    fm: Option<(i32, String)>,
 }
 
 impl qobject::Backend {
@@ -494,6 +515,7 @@ impl qobject::Backend {
         let seen_scheme = self.rust().seen_scheme;
         let seen_cfg = self.rust().cfg_rev;
         let seen_toast = self.rust().toast_rev;
+        let seen_fm = self.rust().seen_fm;
         let s = with(|a| {
             let mut s = Snapshot {
                 rev: a.lib.rev as i32,
@@ -584,6 +606,9 @@ impl qobject::Backend {
             if a.cfg_rev != seen_cfg || seen_scheme.is_none() {
                 s.cfg = Some(Value::Object(a.lib.cfg.clone()).to_string());
             }
+            if Some(a.fm_rev) != seen_fm || a.cfg_rev != seen_cfg {
+                s.fm = Some((a.fm_rev, a.fm_json()));
+            }
             if a.toast_rev != seen_toast {
                 s.toast = Some((a.toast_rev, a.toast.clone()));
             }
@@ -657,6 +682,10 @@ impl qobject::Backend {
         }
         b.as_mut().set_lyric_line(s.lyric_line);
         b.as_mut().set_window_active(s.window_active);
+        if let Some((rev, fm)) = s.fm {
+            b.as_mut().rust_mut().seen_fm = Some(rev);
+            b.as_mut().set_lastfm(qs(&fm));
+        }
         if let Some((rev, text)) = s.toast {
             b.as_mut().set_toast_text(qs(&text));
             b.as_mut().set_toast_rev(rev);
@@ -1105,6 +1134,32 @@ impl qobject::Backend {
     fn toast(self: Pin<&mut Self>, msg: &QString) {
         let m = msg.to_string();
         with(|a| a.show_toast(&m));
+        self.sync();
+    }
+
+    fn fm_set_keys(self: Pin<&mut Self>, key: &QString, secret: &QString) {
+        let (k, s) = (key.to_string(), secret.to_string());
+        with(|a| a.fm_set_keys(&k, &s));
+        self.sync();
+    }
+
+    fn fm_connect(self: Pin<&mut Self>) {
+        with(|a| a.fm_connect());
+        self.sync();
+    }
+
+    fn fm_finish(self: Pin<&mut Self>) {
+        with(|a| a.fm_finish());
+        self.sync();
+    }
+
+    fn fm_disconnect(self: Pin<&mut Self>) {
+        with(|a| a.fm_disconnect());
+        self.sync();
+    }
+
+    fn fm_refresh_stats(self: Pin<&mut Self>, only_if_stale: bool) {
+        with(|a| if only_if_stale { a.fm_refresh_stats_if_stale() } else { a.fm_refresh_stats() });
         self.sync();
     }
 }
