@@ -235,6 +235,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fmRefreshStats"]
         fn fm_refresh_stats(self: Pin<&mut Backend>, only_if_stale: bool);
+        #[qinvokable]
+        #[cxx_name = "fmSetUseHistory"]
+        fn fm_set_use_history(self: Pin<&mut Backend>, on: bool);
+        /// Recently played or Most played opened (kind), or its Refresh pressed (force).
+        #[qinvokable]
+        #[cxx_name = "fmRefreshHistory"]
+        fn fm_refresh_history(self: Pin<&mut Backend>, kind: &QString, force: bool);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -1158,6 +1165,21 @@ impl qobject::Backend {
         self.sync();
     }
 
+    fn fm_set_use_history(self: Pin<&mut Self>, on: bool) {
+        with(|a| a.fm_set_use_history(on));
+        self.sync();
+    }
+
+    fn fm_refresh_history(self: Pin<&mut Self>, kind: &QString, force: bool) {
+        let recent = kind.to_string() == "recent";
+        with(|a| match (force, recent) {
+            (true, _) => a.fm_refresh_history(false),
+            (false, true) => a.fm_refresh_history_if_stale(30, true),
+            (false, false) => a.fm_refresh_history_if_stale(5 * 60, false),
+        });
+        self.sync();
+    }
+
     fn fm_refresh_stats(self: Pin<&mut Self>, only_if_stale: bool) {
         with(|a| if only_if_stale { a.fm_refresh_stats_if_stale() } else { a.fm_refresh_stats() });
         self.sync();
@@ -1202,6 +1224,28 @@ fn page_info(a: &mut App, kind: &str, arg: &str) -> Value {
         "genres" => json!({ "title": "Genres", "subtitle": count("genre", lib.genres.len()) }),
         "added" => {
             json!({ "title": "Recently added", "subtitle": count("track", lib.tracks.len()) })
+        }
+        "recent" | "most" if a.fm_history_active() => {
+            let entries = if kind == "recent" { &a.fm_recent } else { &a.fm_top };
+            let items = lib.history_items(entries);
+            let tracks = count("track", items.len());
+            let mut local: Vec<usize> = items.iter().filter_map(|x| x.1).collect();
+            local.sort_unstable();
+            local.dedup();
+            let subtitle = if a.fm_history_loading {
+                format!("{tracks} · Loading from Last.fm…")
+            } else if a.fm_history_at.is_none() {
+                format!("{tracks} · {}", a.fm_error.clone().unwrap_or_else(|| "Not loaded yet".into()))
+            } else {
+                format!("{tracks} from Last.fm · {} in your library", local.len())
+            };
+            json!({
+                "title": if kind == "recent" { "Recently played" } else { "Most played" },
+                "subtitle": subtitle,
+                "lastfm": true,
+                "loading": a.fm_history_loading,
+                "emptyText": "Nothing in your Last.fm history yet.",
+            })
         }
         "recent" => {
             json!({ "title": "Recently played", "subtitle": count("track", lib.recent().len()) })
@@ -1265,6 +1309,10 @@ const R_SUB: i32 = 0x010A;
 const R_KEY: i32 = 0x010B;
 const R_ROUND: i32 = 0x010C;
 const R_ROW: i32 = 0x010D;
+const R_SLOT: i32 = 0x010E;
+const R_LOCAL: i32 = 0x010F;
+const R_IMAGE: i32 = 0x0110;
+const R_NOW: i32 = 0x0111;
 
 fn roles(names: &[(i32, &str)]) -> QHash<QHashPair_i32_QByteArray> {
     let mut h = QHash::<QHashPair_i32_QByteArray>::default();
@@ -1278,13 +1326,119 @@ fn roles(names: &[(i32, &str)]) -> QHash<QHashPair_i32_QByteArray> {
 pub struct TrackListRust {
     count: i32,
     ids: QString,
+    /// The tracks, in order: what plays, and what a row's slot points into.
     rows: Vec<usize>,
     /// What the extra column shows: "", "when" or "plays".
     extra: String,
+    /// Recently played / Most played from Last.fm: every entry is a row, and only those in the library are in [rows].
+    hist: Option<Vec<HistRow>>,
+}
+
+/// A row of a Last.fm history list: the library track it matches (with its place among the list's tracks), or what
+/// Last.fm says about a song that is not in the library.
+#[derive(PartialEq)]
+struct HistRow {
+    track: Option<usize>,
+    slot: i32,
+    title: String,
+    artist: String,
+    album: String,
+    image: String,
+    time: String,
+    extra: String,
+    now: bool,
+}
+
+/// The rows of Recently played (recent) or Most played from Last.fm, and the library tracks among them, in order.
+fn history_rows(a: &App, recent: bool) -> (Vec<HistRow>, Vec<usize>) {
+    let entries = if recent { &a.fm_recent } else { &a.fm_top };
+    let now = now_ms();
+    let fresh = a.fm_history_at.is_some_and(|at| now - at < 4 * 60 * 1000);
+    let mut slots: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
+    let mut playable = Vec::new();
+    let mut rows = Vec::new();
+    for (n, t) in a.lib.history_items(entries) {
+        let e = &entries[n];
+        let local = t.and_then(|i| a.lib.tracks.get(i));
+        let slot = t.map_or(-1, |i| {
+            *slots.entry(i).or_insert_with(|| {
+                playable.push(i);
+                playable.len() as i32 - 1
+            })
+        });
+        // "Now" for what Last.fm called playing at the last refresh, else the later of its time and the local one
+        let extra = if recent {
+            if e.now_playing && fresh {
+                "Now".to_string()
+            } else {
+                let ms = e.played_at.map(|s| s * 1000).max(local.and_then(|t| t.last_played));
+                ms.map(|ms| fmt_when(ms, now)).unwrap_or_default()
+            }
+        } else {
+            e.playcount.map(|n| count("play", n.max(0) as usize)).unwrap_or_default()
+        };
+        rows.push(match local {
+            Some(lt) => HistRow {
+                track: t,
+                slot,
+                title: lt.title.clone(),
+                artist: lt.artist.clone(),
+                album: lt.album.clone(),
+                image: String::new(),
+                time: fmt_time(lt.duration),
+                extra,
+                now: false,
+            },
+            None => HistRow {
+                track: None,
+                slot,
+                title: e.title.clone(),
+                artist: e.artist.clone(),
+                album: e.album.clone(),
+                image: e.image.clone().unwrap_or_default(),
+                time: e.duration.map(|d| fmt_time(d as f64)).unwrap_or_default(),
+                extra,
+                now: recent && e.now_playing,
+            },
+        });
+    }
+    (rows, playable)
 }
 
 impl qobject::TrackList {
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        if let Some(hist) = &self.rust().hist {
+            let Some(h) = hist.get(index.row() as usize) else {
+                return QVariant::default();
+            };
+            return match role {
+                R_INDEX => QVariant::from(&h.track.map_or(-1, |i| i as i32)),
+                R_ROW => QVariant::from(&index.row()),
+                R_SLOT => QVariant::from(&h.slot),
+                R_LOCAL => QVariant::from(&h.track.is_some()),
+                R_IMAGE => QVariant::from(&qs(&h.image)),
+                R_NOW => QVariant::from(&h.now),
+                R_TITLE => QVariant::from(&qs(&h.title)),
+                R_ARTIST => QVariant::from(&qs(&h.artist)),
+                R_ALBUM => QVariant::from(&qs(&h.album)),
+                R_TIME => QVariant::from(&qs(&h.time)),
+                R_EXTRA => QVariant::from(&qs(&h.extra)),
+                R_ARTISTS | R_ALBUM_KEY | R_PATH => with(|a| {
+                    let Some(t) = h.track.and_then(|i| a.lib.tracks.get(i)) else {
+                        return match role {
+                            R_ARTISTS => QVariant::from(&qsl(&[h.artist.clone()])),
+                            _ => QVariant::from(&qs("")),
+                        };
+                    };
+                    match role {
+                        R_ARTISTS => QVariant::from(&qsl(&t.artists())),
+                        R_ALBUM_KEY => QVariant::from(&qs(&t.album_key())),
+                        _ => QVariant::from(&qs(&t.path)),
+                    }
+                }),
+                _ => QVariant::default(),
+            };
+        }
         let Some(&i) = self.rust().rows.get(index.row() as usize) else {
             return QVariant::default();
         };
@@ -1296,7 +1450,10 @@ impl qobject::TrackList {
             };
             match role {
                 R_INDEX => QVariant::from(&(i as i32)),
-                R_ROW => QVariant::from(&row),
+                R_ROW | R_SLOT => QVariant::from(&row),
+                R_LOCAL => QVariant::from(&true),
+                R_IMAGE => QVariant::from(&qs("")),
+                R_NOW => QVariant::from(&false),
                 R_TITLE => QVariant::from(&qs(&t.title)),
                 R_ARTIST => QVariant::from(&qs(&t.artist)),
                 R_ARTISTS => QVariant::from(&qsl(&t.artists())),
@@ -1329,15 +1486,39 @@ impl qobject::TrackList {
             (R_TIME, "time"),
             (R_PATH, "path"),
             (R_EXTRA, "extra"),
+            (R_SLOT, "slot"),
+            (R_LOCAL, "local"),
+            (R_IMAGE, "image"),
+            (R_NOW, "now"),
         ])
     }
 
     fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        self.rust().rows.len() as i32
+        match &self.rust().hist {
+            Some(h) => h.len() as i32,
+            None => self.rust().rows.len() as i32,
+        }
     }
 
     fn load(mut self: Pin<&mut Self>, kind: &QString, arg: &QString, sort: &QString, asc: bool) {
         let (kind, arg, sort) = (kind.to_string(), arg.to_string(), sort.to_string());
+        let hist = with(|a| {
+            ((kind == "recent" || kind == "most") && a.fm_history_active()).then(|| history_rows(a, kind == "recent"))
+        });
+        if let Some((hist, rows)) = hist {
+            if self.rust().hist.as_ref() == Some(&hist) && rows == self.rust().rows {
+                return;
+            }
+            let n = hist.len() as i32;
+            self.as_mut().begin_reset_model();
+            self.as_mut().rust_mut().rows = rows;
+            self.as_mut().rust_mut().hist = Some(hist);
+            self.as_mut().end_reset_model();
+            let ids = json!(self.rust().rows).to_string();
+            self.as_mut().set_ids(qs(&ids));
+            self.set_count(n);
+            return;
+        }
         let rows = with(|a| {
             let lib = &mut a.lib;
             match kind.as_str() {
@@ -1366,10 +1547,11 @@ impl qobject::TrackList {
             "most" => "plays",
             _ => "",
         };
-        if rows == self.rust().rows && extra == self.rust().extra {
+        if rows == self.rust().rows && extra == self.rust().extra && self.rust().hist.is_none() {
             return; // nothing changed: the view keeps its rows (and its scroll position)
         }
         self.as_mut().begin_reset_model();
+        self.as_mut().rust_mut().hist = None;
         self.as_mut().rust_mut().rows = rows;
         self.as_mut().rust_mut().extra = extra.to_string();
         self.as_mut().end_reset_model();

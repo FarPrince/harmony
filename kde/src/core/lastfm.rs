@@ -187,6 +187,120 @@ pub fn user_stats(user: &Value, at: i64) -> Value {
     })
 }
 
+/// One entry of the user's Last.fm history: a scrobble (with when it was played) or a top track (with its play count),
+/// with what else Last.fm sends for it. Kept on disk as the Flutter version keeps it (lastfm_history.json).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FmEntry {
+    pub artist: String,
+    pub title: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub playcount: Option<i64>,
+    /// Unix seconds of the scrobble.
+    #[serde(default)]
+    pub played_at: Option<i64>,
+    /// The cover picture on Last.fm's servers (None: only its grey placeholder).
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub duration: Option<i64>,
+    /// Last.fm said it is playing right now (on any device); not kept on disk.
+    #[serde(skip)]
+    pub now_playing: bool,
+}
+
+/// Artist and album come as a plain string, or as {"#text": …} / {"name": …}.
+fn text(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::Object(m)) => m.get("#text").or_else(|| m.get("name")).map(|x| text(Some(x))).unwrap_or_default(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// A positive whole number, or None.
+fn secs(v: Option<&Value>) -> Option<i64> {
+    int(v).filter(|&n| n > 0)
+}
+
+/// The "large" (174 px) picture of Last.fm's list of {"#text": url, "size": …}, else the biggest; never its placeholder.
+fn image(v: Option<&Value>) -> Option<String> {
+    let (mut any, mut large) = (None, None);
+    for i in v?.as_array()? {
+        let u = i.get("#text").and_then(Value::as_str).unwrap_or_default();
+        if u.is_empty() || u.contains("2a96cbd8b46e442fc41c2b86b821562f") {
+            continue;
+        }
+        any = Some(u.to_string());
+        if i.get("size").and_then(Value::as_str) == Some("large") {
+            large = Some(u.to_string());
+        }
+    }
+    large.or(any)
+}
+
+/// A track of user.getRecentTracks.
+pub fn recent_entry(t: &Value) -> FmEntry {
+    FmEntry {
+        artist: text(t.get("artist")),
+        title: text(t.get("name")),
+        album: text(t.get("album")),
+        played_at: secs(t.get("date").and_then(|d| d.get("uts"))),
+        image: image(t.get("image")),
+        now_playing: t.get("@attr").and_then(|a| a.get("nowplaying")).and_then(Value::as_str) == Some("true"),
+        ..Default::default()
+    }
+}
+
+/// A track of user.getTopTracks.
+pub fn top_entry(t: &Value) -> FmEntry {
+    FmEntry {
+        artist: text(t.get("artist")),
+        title: text(t.get("name")),
+        playcount: int(t.get("playcount")),
+        duration: secs(t.get("duration")),
+        image: image(t.get("image")),
+        ..Default::default()
+    }
+}
+
+/// Up to [max_pages] pages of 200 of a user's list ([key]: "recenttracks", "toptracks"), in order.
+pub fn pages(
+    base: &str,
+    keys: &Keys,
+    method: &str,
+    user: &str,
+    extra: &[(&str, &str)],
+    key: &str,
+    max_pages: u32,
+    entry: fn(&Value) -> FmEntry,
+) -> Result<Vec<FmEntry>, FmError> {
+    let mut out = Vec::new();
+    for page in 1..=max_pages {
+        let mut p = vec![("user".to_string(), user.to_string()), ("limit".into(), "200".into()), ("page".into(), page.to_string())];
+        p.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let j = call(base, keys, method, p, false, false)?;
+        let list = &j[key]["track"];
+        // a single track comes back as an object
+        let tracks: Vec<&Value> = match list {
+            Value::Array(a) => a.iter().collect(),
+            Value::Object(_) => vec![list],
+            _ => vec![],
+        };
+        if tracks.is_empty() {
+            break;
+        }
+        out.extend(tracks.into_iter().map(entry).filter(|e| !e.title.is_empty()));
+        if page as i64 >= int(j[key]["@attr"].get("totalPages")).unwrap_or(page as i64) {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +340,25 @@ mod tests {
         assert_eq!(st["scrobbles"], 1234);
         assert_eq!(st["albums"], 6);
         assert_eq!(st["registered"], 1500000000);
+    }
+
+    #[test]
+    fn reads_history_entries_and_skips_the_placeholder_picture() {
+        let t = json!({"artist": {"#text": "PVRIS"}, "name": "EVERGREEN", "album": {"#text": "EVERGREEN"},
+                       "date": {"uts": "1792935846"}, "@attr": {"nowplaying": "true"},
+                       "image": [{"#text": "https://x/34s/a.jpg", "size": "small"}, {"#text": "https://x/174s/a.jpg", "size": "large"}]});
+        let e = recent_entry(&t);
+        assert_eq!((e.artist.as_str(), e.album.as_str(), e.played_at, e.now_playing), ("PVRIS", "EVERGREEN", Some(1792935846), true));
+        assert_eq!(e.image.as_deref(), Some("https://x/174s/a.jpg"));
+        let t = json!({"artist": {"name": "Kendrick Lamar"}, "name": "euphoria", "playcount": "107", "duration": "0",
+                       "image": [{"#text": "https://x/2a96cbd8b46e442fc41c2b86b821562f.png", "size": "large"}]});
+        let e = top_entry(&t);
+        assert_eq!((e.artist.as_str(), e.playcount, e.duration, e.image), ("Kendrick Lamar", Some(107), None, None));
+        // the Flutter version's cache file reads as it is
+        let c: FmEntry = serde_json::from_value(json!({"artist": "A", "title": "T", "album": "", "playcount": null,
+            "playedAt": 5, "image": null, "duration": 200})).unwrap();
+        assert_eq!((c.played_at, c.duration), (Some(5), Some(200)));
+        assert_eq!(serde_json::to_value(&c).unwrap()["playedAt"], 5);
     }
 
     /// Answers each request with the next reply, and keeps the bodies it got.

@@ -4,7 +4,7 @@
 use crate::core::artist_images::{self, Lookup};
 use crate::core::audio_info::{self, OutputDevice};
 use crate::core::dbus::{Bus, Command, MprisState};
-use crate::core::lastfm::{self, FmError, Pending};
+use crate::core::lastfm::{self, FmEntry, FmError, Pending};
 use crate::core::library::{self, Library, TagEdit};
 use crate::core::lrc::Lyrics;
 use crate::core::model::{fmt_time, Track};
@@ -89,10 +89,17 @@ pub struct App {
     fm_busy: bool,
     fm_token: Option<String>,
     fm_message: Option<String>,
-    fm_error: Option<String>,
+    pub fm_error: Option<String>,
     fm_stats: Option<Value>,
     fm_stats_loading: bool,
     fm_stats_error: Option<String>,
+    /// Recently played (newest first, one per scrobble) and Most played from Last.fm, when they were fetched (ms; the
+    /// top list is skipped by quick refreshes of the recent one), and whether a refresh is under way.
+    pub fm_recent: Vec<FmEntry>,
+    pub fm_top: Vec<FmEntry>,
+    pub fm_history_at: Option<i64>,
+    fm_top_at: Option<i64>,
+    pub fm_history_loading: bool,
 }
 
 impl App {
@@ -164,6 +171,11 @@ impl App {
             fm_stats: None,
             fm_stats_loading: false,
             fm_stats_error: None,
+            fm_recent: Vec::new(),
+            fm_top: Vec::new(),
+            fm_history_at: None,
+            fm_top_at: None,
+            fm_history_loading: false,
         };
         app.desktop_accent = palette::kdeglobals_accent();
 
@@ -209,6 +221,8 @@ impl App {
         app.restoring = false;
         app.fm_load_cached_stats();
         app.fm_flush(); // anything queued while offline
+        app.fm_load_cached_history();
+        app.fm_refresh_history_if_stale(5 * 60, false);
         app.index_lyrics();
         if !app.lib.folders.is_empty() && app.lib.cfg_bool("refreshOnStart", true) {
             app.scan(false);
@@ -1043,6 +1057,9 @@ impl App {
             "stats": self.fm_stats,
             "statsLoading": self.fm_stats_loading,
             "statsError": self.fm_stats_error,
+            "historyActive": self.fm_history_active(),
+            "historyAt": self.fm_history_at,
+            "historyLoading": self.fm_history_loading,
         })
         .to_string()
     }
@@ -1114,6 +1131,10 @@ impl App {
     }
 
     pub fn fm_disconnect(&mut self) {
+        self.fm_recent.clear();
+        self.fm_top.clear();
+        self.fm_history_at = None;
+        self.fm_top_at = None;
         self.cfg_set("lastfm.session", json!(""));
         self.cfg_set("lastfm.user", json!(""));
         self.fm_stats = None;
@@ -1207,6 +1228,85 @@ impl App {
                 a.fm_again = false;
                 a.fm_flush();
             }
+        });
+    }
+
+    /// Recently played and Most played come from Last.fm: switched on in Settings, connected, and the user known.
+    pub fn fm_history_active(&self) -> bool {
+        self.lib.cfg_bool("lastfm.history", true) && self.fm_connected() && !self.fm_user().is_empty()
+    }
+
+    pub fn fm_set_use_history(&mut self, on: bool) {
+        self.cfg_set("lastfm.history", json!(on));
+        self.fm_changed();
+        if on {
+            self.fm_refresh_history(false);
+        }
+    }
+
+    fn fm_load_cached_history(&mut self) {
+        let Some(j) = self.lib.store.read("lastfm_history") else { return };
+        let read = |v: &Value| -> Vec<FmEntry> { serde_json::from_value(v.clone()).unwrap_or_default() };
+        self.fm_recent = read(&j["recent"]);
+        self.fm_top = read(&j["top"]);
+        self.fm_history_at = j["at"].as_i64();
+        self.fm_top_at = j["topAt"].as_i64().or(self.fm_history_at); // older cache files have one time for both
+        self.fm_changed();
+    }
+
+    /// Reloads the history when it is older than [max_age] seconds; [recent_only] checks and reloads just the recent
+    /// list (Recently played asks with 30 s as it opens, so "3 min ago" stays true; Most played with 5 minutes).
+    pub fn fm_refresh_history_if_stale(&mut self, max_age: i64, recent_only: bool) {
+        let at = if recent_only { self.fm_history_at } else { self.fm_top_at };
+        if at.is_some_and(|at| crate::core::model::now_ms() - at < max_age * 1000) {
+            return;
+        }
+        self.fm_refresh_history(recent_only);
+    }
+
+    pub fn fm_refresh_history(&mut self, recent_only: bool) {
+        if !self.fm_history_active() || self.fm_history_loading {
+            return;
+        }
+        self.fm_history_loading = true;
+        self.fm_changed();
+        let (base, ..) = App::fm_base();
+        let (keys, user) = (self.fm_keys(), self.fm_user());
+        let p = self.post.clone();
+        std::thread::spawn(move || {
+            let r = lastfm::pages(&base, &keys, "user.getRecentTracks", &user, &[("extended", "0")], "recenttracks", 5, lastfm::recent_entry);
+            let t = match (&r, recent_only) {
+                (Ok(_), false) => Some(lastfm::pages(&base, &keys, "user.getTopTracks", &user, &[("period", "overall")], "toptracks", 5, lastfm::top_entry)),
+                _ => None,
+            };
+            p(Box::new(move |a: &mut App| {
+                a.fm_history_loading = false;
+                let got = r.and_then(|r| match t {
+                    Some(t) => t.map(|t| (r, Some(t))),
+                    None => Ok((r, None)),
+                });
+                match got {
+                    Ok((r, t)) if a.fm_user() == user => {
+                        let at = crate::core::model::now_ms();
+                        // Last.fm gives what is playing now no time: it is dated now
+                        a.fm_recent = r
+                            .into_iter()
+                            .map(|e| if e.now_playing && e.played_at.is_none() { FmEntry { played_at: Some(at / 1000), ..e } } else { e })
+                            .collect();
+                        a.fm_history_at = Some(at);
+                        if let Some(t) = t {
+                            a.fm_top = t;
+                            a.fm_top_at = Some(at);
+                        }
+                        a.fm_error = None;
+                        let data = json!({ "at": a.fm_history_at, "topAt": a.fm_top_at, "recent": a.fm_recent, "top": a.fm_top });
+                        a.lib.store.write("lastfm_history", &data);
+                    }
+                    Ok(_) => {} // disconnected or another account meanwhile
+                    Err(e) => a.fm_note_error(&e),
+                }
+                a.fm_changed();
+            }));
         });
     }
 

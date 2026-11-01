@@ -11,7 +11,7 @@ ListView {
     property string kind: "tracks"
     property string arg: ""
     property bool wide: width > 700
-    readonly property var info: Backend.rev >= 0 ? JSON.parse(Backend.pageInfo(kind, arg)) : ({})
+    readonly property var info: Backend.rev >= 0 && Backend.lastfm !== undefined ? JSON.parse(Backend.pageInfo(kind, arg)) : ({})
     readonly property bool sortable: kind === "tracks"
     readonly property var parts: String(Theme.get("sort.tracks", "title:asc")).split(":")
     readonly property string sortKey: sortable ? parts[0] : ""
@@ -29,14 +29,18 @@ ListView {
 
     model: TrackList { id: tracks }
     function reload() { tracks.load(kind, arg, sortKey, asc) }
-    Component.onCompleted: reload()
+    Component.onCompleted: { reload(); visited() }
     onSortKeyChanged: reload()
     onAscChanged: reload()
     // the page loader keeps this page when only the kind or arg changes (Tracks to Recently played, album to album)
     onKindChanged: Qt.callLater(restart)
     onArgChanged: Qt.callLater(restart)
-    function restart() { reload(); contentY = originY } // a new page starts at its top
+    function restart() { reload(); contentY = originY; visited() } // a new page starts at its top
     Connections { target: Backend; function onRevChanged() { page.reload() } }
+    // Recently played and Most played from Last.fm: fetched again as they open when older than a little while, and
+    // shown anew whenever the history changes
+    function visited() { if (showExtra) Backend.fmRefreshHistory(kind, false) }
+    Connections { target: Backend; enabled: page.showExtra; function onLastfmChanged() { page.reload() } }
 
     header: Column {
         width: page.width
@@ -52,12 +56,12 @@ ListView {
             plainArtist: page.info.artist || ""
             PillButton {
                 cs: page.cs; kind: "filled"; icon: Icons.playArrow; text: "Play"
-                visible: tracks.count > 0
+                visible: tracks.ids !== "[]" && tracks.ids !== ""
                 onClicked: Nav.act("play", tracks.ids, 0)
             }
             PillButton {
                 cs: page.cs; kind: "tonal"; icon: Icons.shuffle; text: "Shuffle"
-                visible: tracks.count > 0
+                visible: tracks.ids !== "[]" && tracks.ids !== ""
                 onClicked: Nav.act("shuffle", tracks.ids, 0)
             }
             SortButton {
@@ -67,6 +71,12 @@ ListView {
                 options: [{ key: "title", label: "Title" }, { key: "artist", label: "Artist" }, { key: "album", label: "Album" },
                           { key: "year", label: "Year" }, { key: "time", label: "Duration" }, { key: "added", label: "Date added" },
                           { key: "plays", label: "Play count" }]
+            }
+            PillButton {
+                visible: page.info.lastfm === true
+                cs: page.cs; kind: "outlined"; icon: Icons.refresh; text: "Refresh from Last.fm"
+                enabled_: !page.info.loading
+                onClicked: Backend.fmRefreshHistory(page.kind, true)
             }
             PillButton {
                 visible: page.kind === "album"
@@ -162,7 +172,7 @@ ListView {
             cs: page.cs
             icon: Backend.trackCount === 0 ? Icons.libraryMusic : page.kind === "recent" ? Icons.history : page.kind === "most" ? Icons.queueMusic : Icons.newReleases
             title: Backend.trackCount === 0 ? "Your library is empty" : page.info.title || ""
-            text: Backend.trackCount === 0 ? "Add a music folder to get started." : "Songs you play will appear here."
+            text: Backend.trackCount === 0 ? "Add a music folder to get started." : page.info.emptyText || "Songs you play will appear here."
             action: Backend.trackCount === 0 ? "Add music folder" : ""
             onActivated: Nav.go("settings")
         }
@@ -188,14 +198,35 @@ ListView {
         required property string albumKey
         required property string time
         required property string extra
+        required property int slot
+        required property bool local
+        required property string image
+        required property bool now
         width: page.width
         height: 60
+        // a Last.fm entry with no file here
+        FmRow {
+            visible: !cell.local
+            x: 16
+            width: page.width - 32
+            cs: page.cs
+            title: cell.title
+            artist: cell.artist
+            album: cell.album
+            image: cell.image
+            time: cell.time
+            extra: cell.extra
+            bold: cell.now
+            showExtra: page.showExtra
+            wide: page.wide
+        }
         TrackRow {
+            visible: cell.local
             x: 16
             width: page.width - 32
             cs: page.cs
             list: tracks
-            rowIndex: cell.index
+            rowIndex: cell.slot
             track: cell.track
             title: cell.title
             artist: cell.artist
@@ -207,7 +238,7 @@ ListView {
             showExtra: page.showExtra
             nowWhenPlaying: page.kind === "recent"
             wide: page.wide
-            onMenuRequested: (item, x, y, atPointer) => Nav.trackMenu(item, x, y, atPointer, cell.track, tracks, cell.index)
+            onMenuRequested: (item, x, y, atPointer) => Nav.trackMenu(item, x, y, atPointer, cell.track, tracks, cell.slot)
         }
     }
 }

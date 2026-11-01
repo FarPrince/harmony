@@ -524,6 +524,45 @@ impl Library {
         v
     }
 
+    /// Every Last.fm history entry in order with the library file it matches (None: there is none); the same song is
+    /// listed once. A match is the title (or the title without "(From …)" / "[…]" / "- Remastered" notes) plus any of
+    /// the track's artists, so tags like "A; B" and small naming differences still find the file. As the Flutter version.
+    pub fn history_items(&self, entries: &[super::lastfm::FmEntry]) -> Vec<(usize, Option<usize>)> {
+        let mut exact: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+        let mut loose: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+        for (i, t) in self.tracks.iter().enumerate() {
+            let who = norm(&t.artist);
+            exact.entry(norm(&t.title)).or_default().push((i, who.clone()));
+            let b = base_title(&t.title);
+            if !b.is_empty() {
+                loose.entry(b).or_default().push((i, who));
+            }
+        }
+        let find = |m: &HashMap<String, Vec<(usize, String)>>, key: &str, artist: &str| {
+            m.get(key)?
+                .iter()
+                .find(|(_, ta)| artist.is_empty() || ta.contains(artist) || artist.contains(ta.as_str()))
+                .map(|x| x.0)
+        };
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (n, e) in entries.iter().enumerate() {
+            let a = norm(&e.artist);
+            if !seen.insert(format!("{a}\t{}", norm(&e.title))) {
+                continue;
+            }
+            let mut t = find(&exact, &norm(&e.title), &a);
+            if t.is_none() {
+                let b = base_title(&e.title);
+                if !b.is_empty() {
+                    t = find(&loose, &b, &a);
+                }
+            }
+            out.push((n, t));
+        }
+        out
+    }
+
     pub fn most_played(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.tracks.len())
             .filter(|&i| self.tracks[i].plays > 0)
@@ -805,3 +844,21 @@ pub fn resolve_cover(track_path: &str, key: &str, covers_dir: &Path) -> Option<S
     }
     None
 }
+
+/// A title without its notes: "(…)", "[…]" and " - …" taken off, and anything but letters and digits made a space.
+fn base_title(s: &str) -> String {
+    use std::sync::OnceLock;
+    static RE: OnceLock<[regex::Regex; 3]> = OnceLock::new();
+    let [notes, dash, other] = RE.get_or_init(|| {
+        [
+            regex::Regex::new(r"\s*[\(\[][^\)\]]*[\)\]]").unwrap(),
+            regex::Regex::new(r"\s+-\s+.*$").unwrap(),
+            regex::Regex::new(r"[^\p{L}\p{N}]+").unwrap(),
+        ]
+    });
+    let s = norm(s);
+    let s = notes.replace_all(&s, "");
+    let s = dash.replace_all(&s, "");
+    other.replace_all(&s, " ").trim().to_string()
+}
+

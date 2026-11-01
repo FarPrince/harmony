@@ -306,6 +306,17 @@ Flickable {
                     onClicked: Theme.set("lastfm.enabled", !Theme.get("lastfm.enabled", true))
                     MSwitch { cs: page.cs; checked: Theme.get("lastfm.enabled", true); onToggled: (on) => Theme.set("lastfm.enabled", on) }
                 }
+                SettingsRow {
+                    visible: !!fm.st.connected
+                    x: -16
+                    width: parent.width + 32
+                    cs: page.cs
+                    title: "Use Last.fm for Recently played and Most played"
+                    subtitle: "Shows your whole Last.fm listening history, also from other devices. Songs that are not in this library are listed too but cannot be played."
+                    clickable: true
+                    onClicked: Backend.fmSetUseHistory(!Theme.get("lastfm.history", true))
+                    MSwitch { cs: page.cs; checked: Theme.get("lastfm.history", true); onToggled: (on) => Backend.fmSetUseHistory(on) }
+                }
                 Text {
                     visible: !!fm.st.connected && fm.st.pending > 0
                     text: fm.st.pending + (fm.st.pending === 1 ? " scrobble waiting to be sent" : " scrobbles waiting to be sent")
