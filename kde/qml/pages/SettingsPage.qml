@@ -162,7 +162,7 @@ Flickable {
             spacing: 2
             Repeater {
                 model: [["tracks", "Tracks"], ["albums", "Albums"], ["artists", "Artists"], ["genres", "Genres"],
-                        ["added", "Recently added"], ["recent", "Recently played"], ["most", "Most played"]]
+                        ["added", "Recently added"], ["recent", "Recently played"], ["most", "Most played"], ["charts", "Charts"]]
                 delegate: SettingsRow {
                     id: tab
                     required property var modelData
@@ -180,7 +180,7 @@ Flickable {
                     }
                     cs: page.cs
                     first: index === 0
-                    last: index === 6
+                    last: index === 7
                     title: modelData[1]
                     clickable: !locked
                     onClicked: flip()

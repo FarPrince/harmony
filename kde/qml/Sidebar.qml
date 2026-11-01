@@ -24,6 +24,7 @@ Item {
         added: [Icons.newReleasesOutlined, Icons.newReleases, "Recently added"],
         recent: [Icons.history, Icons.history, "Recently played"],
         most: [Icons.queueMusicOutlined, Icons.queueMusic, "Most played"],
+        charts: [Icons.barChartOutlined, Icons.barChart, "Charts"],
         settings: [Icons.settingsOutlined, Icons.settings, "Settings"]
     })
 

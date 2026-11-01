@@ -29,7 +29,7 @@ impl std::fmt::Display for FmError {
 }
 
 impl FmError {
-    fn new(code: i64, message: impl Into<String>) -> FmError {
+    pub fn new(code: i64, message: impl Into<String>) -> FmError {
         FmError { code, message: message.into() }
     }
     /// Service trouble or the rate limit: worth trying again later.
@@ -86,6 +86,19 @@ pub fn encode(s: &str) -> String {
 
 /// Calls [method] (blocking). A signed call carries api_sig; a post sends the parameters as a form.
 pub fn call(base: &str, keys: &Keys, method: &str, extra: Vec<(String, String)>, post: bool, signed: bool) -> Result<Value, FmError> {
+    call_for(base, keys, method, extra, post, signed, 15)
+}
+
+/// [call] that waits up to [max_secs] for the reply (a chart of a whole year is long).
+pub fn call_for(
+    base: &str,
+    keys: &Keys,
+    method: &str,
+    extra: Vec<(String, String)>,
+    post: bool,
+    signed: bool,
+    max_secs: u32,
+) -> Result<Value, FmError> {
     let mut params = vec![("method".to_string(), method.to_string()), ("api_key".to_string(), keys.api_key.clone())];
     params.extend(extra);
     if signed {
@@ -96,7 +109,7 @@ pub fn call(base: &str, keys: &Keys, method: &str, extra: Vec<(String, String)>,
     let body = params.iter().map(|(k, v)| format!("{}={}", encode(k), encode(v))).collect::<Vec<_>>().join("&");
     let send = || -> Result<(Vec<u8>, String), i32> {
         let mut c = Command::new("curl");
-        c.args(["-s", "--connect-timeout", "8", "--max-time", "15", "-A", "harmony/0.1", "-w", "\n%{http_code}"]);
+        c.args(["-s", "--connect-timeout", "8", "--max-time", &max_secs.to_string(), "-A", "harmony/0.1", "-w", "\n%{http_code}"]);
         if post {
             c.args(["-H", "Content-Type: application/x-www-form-urlencoded; charset=utf-8"]);
         } else {
@@ -168,7 +181,7 @@ pub fn scrobble_params(batch: &[Pending], sk: &str) -> Vec<(String, String)> {
 }
 
 /// A number Last.fm sends as a string (or not at all).
-fn int(v: Option<&Value>) -> Option<i64> {
+pub(crate) fn int(v: Option<&Value>) -> Option<i64> {
     match v? {
         Value::Number(n) => n.as_i64(),
         Value::String(s) => s.trim().parse().ok(),
@@ -214,7 +227,7 @@ pub struct FmEntry {
 }
 
 /// Artist and album come as a plain string, or as {"#text": …} / {"name": …}.
-fn text(v: Option<&Value>) -> String {
+pub(crate) fn text(v: Option<&Value>) -> String {
     match v {
         Some(Value::Object(m)) => m.get("#text").or_else(|| m.get("name")).map(|x| text(Some(x))).unwrap_or_default(),
         Some(Value::String(s)) => s.clone(),
@@ -229,7 +242,7 @@ fn secs(v: Option<&Value>) -> Option<i64> {
 }
 
 /// The "large" (174 px) picture of Last.fm's list of {"#text": url, "size": …}, else the biggest; never its placeholder.
-fn image(v: Option<&Value>) -> Option<String> {
+pub(crate) fn image(v: Option<&Value>) -> Option<String> {
     let (mut any, mut large) = (None, None);
     for i in v?.as_array()? {
         let u = i.get("#text").and_then(Value::as_str).unwrap_or_default();
@@ -304,7 +317,7 @@ pub fn pages(
 }
 
 /// An object or a list of them (Last.fm sends a single entry as the object itself), as a list.
-fn maps(v: Option<&Value>) -> Vec<&Value> {
+pub(crate) fn maps(v: Option<&Value>) -> Vec<&Value> {
     match v {
         Some(Value::Array(a)) => a.iter().filter(|x| x.is_object()).collect(),
         Some(o @ Value::Object(_)) => vec![o],

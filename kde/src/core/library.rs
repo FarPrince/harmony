@@ -575,6 +575,24 @@ impl Library {
         })
     }
 
+    /// The album called [album] by exactly [artist] (case and accents ignored), as the Flutter version's albumExactly.
+    pub fn album_exactly(&self, artist: &str, album: &str) -> Option<&Album> {
+        let (a, n) = (norm(artist), norm(album));
+        let mut found: Vec<&Album> = self.albums.values().filter(|x| norm(&x.name) == n && norm(&x.artist) == a).collect();
+        found.sort_by(|x, y| x.key.cmp(&y.key));
+        found.into_iter().next()
+    }
+
+    /// The library's own spelling of the artist (or genre) [name], case and accents ignored.
+    pub fn artist_named(&self, name: &str) -> Option<String> {
+        let n = norm(name);
+        self.artists.keys().filter(|k| norm(k) == n).min().cloned()
+    }
+    pub fn genre_named(&self, name: &str) -> Option<String> {
+        let n = norm(name);
+        self.genres.keys().filter(|k| norm(k) == n).min().cloned()
+    }
+
     pub fn most_played(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.tracks.len())
             .filter(|&i| self.tracks[i].plays > 0)

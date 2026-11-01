@@ -1,5 +1,6 @@
 pub mod artist_images;
 pub mod audio_info;
+pub mod charts;
 pub mod dbus;
 pub mod lastfm;
 pub mod library;

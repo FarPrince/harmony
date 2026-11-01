@@ -25,7 +25,7 @@ QtObject {
     function probe(slot, item) { probes[slot] = item }
     function unprobe(slot, item) { if (probes[slot] === item) delete probes[slot] }
 
-    readonly property var tabs: ["tracks", "albums", "artists", "genres", "added", "recent", "most"]
+    readonly property var tabs: ["tracks", "albums", "artists", "genres", "added", "recent", "most", "charts"]
     readonly property var details: ["album", "artist", "genre", "search"]
 
     function same(a, b) { return a.kind === b.kind && a.arg === b.arg }
@@ -104,12 +104,14 @@ QtObject {
     }
 
     // ── visible tabs (Settings → Tabs) ──
+    // a tab that did not exist when the choice was saved is shown: the choice never said no to it (cfg "tabs.known")
     readonly property var visibleTabs: {
         const saved = cfg["tabs"]
-        const all = tabs.concat(["charts"]).filter(t => t !== "charts")
-        if (!Array.isArray(saved)) return all
-        const v = all.filter(t => saved.indexOf(t) >= 0)
-        return v.length === 0 ? all : v
+        if (!Array.isArray(saved)) return tabs
+        const known = cfg["tabs.known"]
+        const knew = Array.isArray(known) ? known : ["tracks", "albums", "artists", "genres", "added", "recent", "most"]
+        const v = tabs.filter(t => saved.indexOf(t) >= 0 || knew.indexOf(t) < 0)
+        return v.length === 0 ? tabs : v
     }
 
     // ── selection: what is picked on the current page, in the order it was picked ──

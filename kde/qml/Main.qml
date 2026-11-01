@@ -202,6 +202,7 @@ ApplicationWindow {
                     switch (dest.kind) {
                     case "albums": case "artists": case "genres": return gridPage
                     case "settings": return settingsPage
+                    case "charts": return chartsPage
                     default: return trackPage
                     }
                 }
@@ -219,6 +220,7 @@ ApplicationWindow {
             Component { id: trackPage; TrackPage { kind: pageLoader.dest.kind; arg: pageLoader.dest.arg } }
             Component { id: gridPage; GridPage { kind: pageLoader.dest.kind } }
             Component { id: settingsPage; SettingsPage {} }
+            Component { id: chartsPage; ChartsPage {} }
 
             SelectionBar {
                 anchors.horizontalCenter: parent.horizontalCenter

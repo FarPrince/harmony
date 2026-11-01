@@ -89,6 +89,7 @@ pub mod qobject {
         #[qproperty(QString, toast_text)]
         #[qproperty(QString, lastfm)]
         #[qproperty(i32, fm_info_rev)]
+        #[qproperty(i32, charts_rev)]
         #[qproperty(i32, raise_rev)]
         #[qproperty(bool, quitting)]
         type Backend = super::BackendRust;
@@ -247,6 +248,22 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fmInfo"]
         fn fm_info(self: &Backend, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString;
+        /// The Charts page (JSON; see App::charts_json); chartsRev changes with anything it shows.
+        #[qinvokable]
+        #[cxx_name = "chartsJson"]
+        fn charts_json(self: &Backend) -> QString;
+        /// The page opened (or Refresh pressed: force).
+        #[qinvokable]
+        #[cxx_name = "chartsLoad"]
+        fn charts_load(self: Pin<&mut Backend>, force: bool);
+        /// Another view (all, artists, albums, tracks, report) or period; an empty one stays as it is.
+        #[qinvokable]
+        #[cxx_name = "chartsSelect"]
+        fn charts_select(self: Pin<&mut Backend>, mode: &QString, period: &QString);
+        /// A custom range of days, "2026-10-01" to "2026-10-14".
+        #[qinvokable]
+        #[cxx_name = "chartsCustom"]
+        fn charts_custom(self: Pin<&mut Backend>, from: &QString, to: &QString);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -460,6 +477,7 @@ pub struct BackendRust {
     toast_text: QString,
     lastfm: QString,
     fm_info_rev: i32,
+    charts_rev: i32,
     raise_rev: i32,
     quitting: bool,
     // what the last sync saw, so the big values are only rebuilt when they change
@@ -521,6 +539,7 @@ struct Snapshot {
     quit: bool,
     fm: Option<(i32, String)>,
     fm_info_rev: i32,
+    charts_rev: i32,
 }
 
 impl qobject::Backend {
@@ -535,6 +554,7 @@ impl qobject::Backend {
                 rev: a.lib.rev as i32,
                 covers_rev: a.covers_rev,
                 fm_info_rev: a.fm_info_rev,
+                charts_rev: a.charts_rev,
                 cfg_rev: a.cfg_rev,
                 queue_rev: a.queue_rev,
                 track_count: a.lib.tracks.len() as i32,
@@ -702,6 +722,7 @@ impl qobject::Backend {
             b.as_mut().set_lastfm(qs(&fm));
         }
         b.as_mut().set_fm_info_rev(s.fm_info_rev);
+        b.as_mut().set_charts_rev(s.charts_rev);
         if let Some((rev, text)) = s.toast {
             b.as_mut().set_toast_text(qs(&text));
             b.as_mut().set_toast_rev(rev);
@@ -1157,6 +1178,27 @@ impl qobject::Backend {
         let (k, a, n) = (kind.to_string(), artist.to_string(), name.to_string());
         let v = with(|app| app.fm_info(&k, &a, &n, retry));
         qs(&v.to_string())
+    }
+
+    fn charts_json(&self) -> QString {
+        qs(&with(|a| a.charts_json()).to_string())
+    }
+
+    fn charts_load(self: Pin<&mut Self>, force: bool) {
+        with(|a| a.charts_load(force));
+        self.sync();
+    }
+
+    fn charts_select(self: Pin<&mut Self>, mode: &QString, period: &QString) {
+        let (m, p) = (mode.to_string(), period.to_string());
+        with(|a| a.charts_select(&m, &p));
+        self.sync();
+    }
+
+    fn charts_custom(self: Pin<&mut Self>, from: &QString, to: &QString) {
+        let (f, t) = (from.to_string(), to.to_string());
+        with(|a| a.charts_custom(&f, &t));
+        self.sync();
     }
 
     fn fm_set_keys(self: Pin<&mut Self>, key: &QString, secret: &QString) {
