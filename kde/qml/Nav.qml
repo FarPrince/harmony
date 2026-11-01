@@ -168,6 +168,14 @@ QtObject {
     function tileMenu(item, x, y, kind, key) { tileMenuRequested(item, x, y, kind, key) }
     function editAlbum(key) { editAlbumRequested(key) }
     function dialog(name, arg) { dialogRequested(name, arg) }
+    /// Last.fm's details of a track, an album or just an artist (an empty track / album leaves it out), and whether they
+    /// can be looked up (an API key is enough). [popups] counts the Last.fm popups open, which take the keys.
+    readonly property bool fmLookups: { try { return JSON.parse(Backend.lastfm).hasKeys === true } catch (e) { return false } }
+    property int popups: 0
+    signal fmDetailsRequested(string artist, string track, string album)
+    signal searchRequested(string q)
+    function fmDetails(artist, track, album) { fmDetailsRequested(artist, track || "", album || "") }
+    function searchFor(q) { searchRequested(q) }
 
     // ── the slow clock: one 24 fps timer for the travelling seek wave and the drifting background ──
     // It runs only while something uses it and the window is in use; [elapsed] stands still meanwhile, so nothing

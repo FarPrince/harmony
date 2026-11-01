@@ -3,7 +3,8 @@ import QtQuick.Controls.Basic
 import Harmony
 
 // A Last.fm history entry with no file in the library, laid out like a track row with what Last.fm knows about it
-// (its cover picture, artist, album, length) and a cloud mark; it cannot be played.
+// (its cover picture, artist, album, length) and a cloud mark; it cannot be played, and a click opens its Last.fm
+// details when they can be looked up ([clickable]).
 Item {
     id: row
     property QtObject cs: Theme.lib
@@ -16,7 +17,26 @@ Item {
     property bool bold: false
     property bool showExtra: false
     property bool wide: true
+    property bool clickable: false
+    signal clicked()
     height: 60
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.topMargin: 2
+        anchors.bottomMargin: 2
+        radius: Theme.lgPlus
+        color: "transparent"
+        StateLayer { tint: row.cs.fgSurface; hovered: ma.containsMouse && row.clickable; pressed: ma.pressed && row.clickable }
+    }
+    MouseArea {
+        id: ma
+        anchors.fill: parent
+        enabled: row.clickable
+        hoverEnabled: true
+        cursorShape: row.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: row.clicked()
+    }
 
     Row {
         x: 8

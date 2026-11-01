@@ -1,10 +1,12 @@
 // Last.fm with the user's own API key and shared secret, as the Flutter version: the desktop sign-in (a token the user
 // approves in the browser, then a session), "now playing", and scrobbles that wait in a queue until Last.fm takes them.
 // Calls run curl with the request on its standard input, so the session key and signature never show on a command line.
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 pub const API: &str = "https://ws.audioscrobbler.com/2.0/";
 pub const AUTH: &str = "https://www.last.fm/api/auth/";
@@ -301,6 +303,140 @@ pub fn pages(
     Ok(out)
 }
 
+/// An object or a list of them (Last.fm sends a single entry as the object itself), as a list.
+fn maps(v: Option<&Value>) -> Vec<&Value> {
+    match v {
+        Some(Value::Array(a)) => a.iter().filter(|x| x.is_object()).collect(),
+        Some(o @ Value::Object(_)) => vec![o],
+        _ => vec![],
+    }
+}
+
+fn tags(v: Option<&Value>) -> Vec<String> {
+    maps(v.and_then(|b| b.get("tag"))).into_iter().map(|t| text(t.get("name"))).filter(|t| !t.is_empty()).collect()
+}
+
+/// Last.fm's wiki text is HTML ending in a "Read more on Last.fm" link and a license line. This is the text alone.
+pub fn clean_wiki(html: &str) -> String {
+    static RE: OnceLock<[Regex; 5]> = OnceLock::new();
+    let [more, br, tag, ent, license] = RE.get_or_init(|| {
+        [
+            Regex::new(r"(?i)<a [^>]*>\s*Read more on Last\.fm\s*</a>\.?").unwrap(),
+            Regex::new(r"(?i)<br\s*/?>").unwrap(),
+            Regex::new(r"<[^>]*>").unwrap(),
+            Regex::new(r"&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);").unwrap(),
+            Regex::new(r"[ \t]*User-contributed text is available[^\n]*").unwrap(),
+        ]
+    });
+    let s = more.replace_all(html, "");
+    let s = br.replace_all(&s, "\n");
+    let s = tag.replace_all(&s, "");
+    let s = ent.replace_all(&s, |c: &regex::Captures| {
+        let e = &c[1];
+        let ch = if let Some(h) = e.strip_prefix("#x") {
+            u32::from_str_radix(h, 16).ok().and_then(char::from_u32)
+        } else if let Some(d) = e.strip_prefix('#') {
+            d.parse().ok().and_then(char::from_u32)
+        } else {
+            match e {
+                "amp" => Some('&'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "nbsp" => Some(' '),
+                "ndash" => Some('–'),
+                "mdash" => Some('—'),
+                "hellip" => Some('…'),
+                "rsquo" => Some('’'),
+                "lsquo" => Some('‘'),
+                "rdquo" => Some('”'),
+                "ldquo" => Some('“'),
+                _ => None,
+            }
+        };
+        ch.map_or(c[0].to_string(), |c| c.to_string())
+    });
+    let s = license.replace_all(&s, "");
+    let mut out = s.split('\n').map(str::trim).collect::<Vec<_>>().join("\n");
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    out.trim().to_string()
+}
+
+fn wiki(v: Option<&Value>) -> String {
+    let Some(b) = v.filter(|b| b.is_object()) else { return String::new() };
+    let full = clean_wiki(&text(b.get("content")));
+    if full.is_empty() {
+        clean_wiki(&text(b.get("summary")))
+    } else {
+        full
+    }
+}
+
+/// What Last.fm knows about a track, an artist or an album ([kind]), from the `track`, `artist` or `album` of
+/// track.getInfo, artist.getInfo or album.getInfo, as the details popup shows it.
+pub fn details(kind: &str, v: &Value) -> Value {
+    let stats = if kind == "artist" { v.get("stats").unwrap_or(&Value::Null) } else { v };
+    let album = v.get("album").filter(|a| a.is_object());
+    let image = match kind {
+        "track" => album.and_then(|a| image(a.get("image"))),
+        _ => image(v.get("image")),
+    };
+    let tracks: Vec<Value> = maps(v.get("tracks").and_then(|t| t.get("track")))
+        .into_iter()
+        .enumerate()
+        .filter(|(_, t)| !text(t.get("name")).is_empty())
+        .map(|(i, t)| {
+            json!({
+                "rank": int(t.get("@attr").and_then(|a| a.get("rank"))).unwrap_or(i as i64 + 1),
+                "name": text(t.get("name")),
+                "artist": text(t.get("artist")),
+                "seconds": secs(t.get("duration")),
+            })
+        })
+        .collect();
+    json!({
+        "kind": kind,
+        "name": text(v.get("name")),
+        "artist": if kind == "artist" { String::new() } else { text(v.get("artist")) },
+        "album": album.map(|a| text(a.get("title"))).unwrap_or_default(),
+        "url": text(v.get("url")),
+        "listeners": int(stats.get("listeners")),
+        "playcount": int(stats.get("playcount")),
+        "userPlaycount": int(stats.get("userplaycount")),
+        "loved": text(v.get("userloved")) == "1",
+        "tags": tags(v.get(if kind == "track" { "toptags" } else { "tags" })),
+        "text": wiki(v.get(if kind == "artist" { "bio" } else { "wiki" })),
+        // a track's length comes in milliseconds
+        "duration": if kind == "track" { secs(v.get("duration")).map(|ms| (ms as f64 / 1000.0).round() as i64) } else { None },
+        "image": image,
+        "tracks": tracks,
+    })
+}
+
+/// The entries of a list Last.fm sends for an artist, [reply] → [list] → [item] (artist.getTopTracks "toptracks" /
+/// "track", artist.getTopAlbums "topalbums" / "album", artist.getSimilar "similarartists" / "artist").
+pub fn items(reply: &Value, list: &str, item: &str) -> Vec<Value> {
+    maps(reply.get(list).and_then(|l| l.get(item)))
+        .into_iter()
+        .enumerate()
+        .filter(|(_, t)| !text(t.get("name")).is_empty())
+        .map(|(i, t)| {
+            json!({
+                "rank": int(t.get("@attr").and_then(|a| a.get("rank"))).unwrap_or(i as i64 + 1),
+                "name": text(t.get("name")),
+                "artist": if item == "artist" { String::new() } else { text(t.get("artist")) },
+                "playcount": int(t.get("playcount")),
+                "listeners": int(t.get("listeners")),
+                "match": t.get("match").and_then(|m| text(Some(m)).parse::<f64>().ok()),
+                "image": image(t.get("image")),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +552,34 @@ mod tests {
         drop(l);
         let e = call(&base, &Keys::default(), "auth.getToken", vec![], false, true).unwrap_err();
         assert_eq!(e.code, -3);
+    }
+
+    #[test]
+    fn details_read_a_track_an_artist_and_an_album() {
+        let t = json!({"name": "Song", "artist": {"name": "Band"}, "url": "u", "duration": "215500", "listeners": "12",
+            "playcount": "34", "userplaycount": "5", "userloved": "1", "album": {"title": "Record", "image": [{"#text": "x.png", "size": "large"}]},
+            "toptags": {"tag": {"name": "rock"}}, "wiki": {"summary": "Hi &amp; bye <a href=\"l\">Read more on Last.fm</a>."}});
+        let d = details("track", &t);
+        assert_eq!((d["name"].as_str(), d["artist"].as_str(), d["album"].as_str()), (Some("Song"), Some("Band"), Some("Record")));
+        assert_eq!((d["duration"].as_i64(), d["userPlaycount"].as_i64(), d["loved"].as_bool()), (Some(216), Some(5), Some(true)));
+        assert_eq!((d["image"].as_str(), d["text"].as_str(), d["tags"][0].as_str()), (Some("x.png"), Some("Hi & bye"), Some("rock")));
+        let a = details("artist", &json!({"name": "Band", "stats": {"listeners": "7", "playcount": "8"},
+            "tags": {"tag": [{"name": "a"}, {"name": "b"}]}, "bio": {"content": "Line one<br/>Line two\n\n\n\nUser-contributed text is available under the CC"}}));
+        assert_eq!((a["listeners"].as_i64(), a["playcount"].as_i64(), a["artist"].as_str()), (Some(7), Some(8), Some("")));
+        assert_eq!(a["text"], "Line one\nLine two");
+        assert_eq!(a["tags"], json!(["a", "b"]));
+        let al = details("album", &json!({"name": "Record", "artist": "Band",
+            "tracks": {"track": [{"name": "One", "duration": 200, "@attr": {"rank": 1}, "artist": {"name": "Band"}}, {"name": "Two", "duration": null}]}}));
+        assert_eq!(al["tracks"], json!([{"rank": 1, "name": "One", "artist": "Band", "seconds": 200}, {"rank": 2, "name": "Two", "artist": "", "seconds": null}]));
+    }
+
+    #[test]
+    fn lists_read_one_entry_or_many() {
+        let r = json!({"similarartists": {"artist": [{"name": "X", "match": "0.5"}, {"name": ""}]}});
+        assert_eq!(items(&r, "similarartists", "artist"), vec![json!({"rank": 1, "name": "X", "artist": "", "playcount": null,
+            "listeners": null, "match": 0.5, "image": null})]);
+        let r = json!({"toptracks": {"track": {"name": "T", "artist": {"name": "A"}, "playcount": "9", "@attr": {"rank": "3"}}}});
+        let v = items(&r, "toptracks", "track");
+        assert_eq!((v[0]["rank"].as_i64(), v[0]["artist"].as_str(), v[0]["playcount"].as_i64()), (Some(3), Some("A"), Some(9)));
     }
 }

@@ -563,6 +563,18 @@ impl Library {
         out
     }
 
+    /// The album called [album] by [artist] (case and accents ignored, and either artist name may hold the other), as
+    /// the Flutter version's albumOf.
+    pub fn album_of(&self, artist: &str, album: &str) -> Option<&Album> {
+        let (a, n) = (norm(artist), norm(album));
+        let mut found: Vec<&Album> = self.albums.values().filter(|x| norm(&x.name) == n).collect();
+        found.sort_by(|x, y| x.key.cmp(&y.key)); // the same one every time
+        found.into_iter().find(|x| {
+            let xa = norm(&x.artist);
+            a.is_empty() || xa.contains(&a) || a.contains(xa.as_str())
+        })
+    }
+
     pub fn most_played(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.tracks.len())
             .filter(|&i| self.tracks[i].plays > 0)

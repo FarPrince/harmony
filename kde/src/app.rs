@@ -7,7 +7,7 @@ use crate::core::dbus::{Bus, Command, MprisState};
 use crate::core::lastfm::{self, FmEntry, FmError, Pending};
 use crate::core::library::{self, Library, TagEdit};
 use crate::core::lrc::Lyrics;
-use crate::core::model::{fmt_time, Track};
+use crate::core::model::{fmt_time, norm, now_ms, Track};
 use crate::core::mpv::Event;
 use crate::core::palette;
 use crate::core::player::{Effect, Player, ReplayGain};
@@ -100,6 +100,14 @@ pub struct App {
     pub fm_history_at: Option<i64>,
     fm_top_at: Option<i64>,
     pub fm_history_loading: bool,
+    /// Last.fm lookups of the details popup by kind, artist and name: when each answer came and what it was (kept for
+    /// the session, asked again behind the old answer after ten minutes), the ones under way, and the track pictures
+    /// waiting their turn (asked three at a time, as the Flutter version).
+    fm_info: HashMap<String, (i64, Result<Value, FmError>)>,
+    fm_info_busy: HashSet<String>,
+    pub fm_info_rev: i32,
+    fm_covers_busy: usize,
+    fm_covers_waiting: VecDeque<(String, String, String)>,
 }
 
 impl App {
@@ -176,6 +184,11 @@ impl App {
             fm_history_at: None,
             fm_top_at: None,
             fm_history_loading: false,
+            fm_info: HashMap::new(),
+            fm_info_busy: HashSet::new(),
+            fm_info_rev: 0,
+            fm_covers_busy: 0,
+            fm_covers_waiting: VecDeque::new(),
         };
         app.desktop_accent = palette::kdeglobals_accent();
 
@@ -1043,6 +1056,141 @@ impl App {
     }
 
     /// What Settings shows (JSON).
+    /// What the details popup shows for [kind] of [artist] / [name] (track, artist, album; topTracks, topAlbums and
+    /// similar of an artist; cover: the picture of a track's album): {data} once Last.fm answered, {error, code} if it
+    /// could not, else {loading}; with the library's own covers and lengths added. [retry] asks again after an error.
+    pub fn fm_info(&mut self, kind: &str, artist: &str, name: &str, retry: bool) -> Value {
+        // the user is part of it: once connected, the details say how often they played it
+        let user = if self.fm_connected() { self.fm_user() } else { String::new() };
+        let key = format!("{kind}\t{user}\t{}\t{}", artist.to_lowercase(), name.to_lowercase());
+        if retry && matches!(self.fm_info.get(&key), Some((_, Err(_)))) {
+            self.fm_info.remove(&key);
+        }
+        let stale = match self.fm_info.get(&key) {
+            None => true,
+            Some((at, Ok(_))) => kind != "cover" && now_ms() - at > 10 * 60 * 1000,
+            Some(_) => false,
+        };
+        if stale && !self.fm_info_busy.contains(&key) {
+            self.fm_info_start(key.clone(), kind, artist, name);
+        }
+        match self.fm_info.get(&key) {
+            None => json!({ "loading": true }),
+            Some((_, Err(e))) => json!({
+                "error": if e.code == 6 { "Last.fm has no page for this.".to_string() } else { e.message.clone() },
+                "code": e.code,
+            }),
+            Some((_, Ok(v))) => json!({ "data": self.fm_with_library(kind, artist, v) }),
+        }
+    }
+
+    fn fm_info_start(&mut self, key: String, kind: &str, artist: &str, name: &str) {
+        self.fm_info_busy.insert(key.clone());
+        if kind == "cover" && self.fm_covers_busy >= 3 {
+            self.fm_covers_waiting.push_back((key, artist.into(), name.into()));
+            return;
+        }
+        let s = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let (a, auto, limit) = (s("artist", artist), s("autocorrect", "1"), s("limit", "50"));
+        let (method, mut p, list): (&'static str, _, Option<(&'static str, &'static str)>) = match kind {
+            "track" | "cover" => ("track.getInfo", vec![a, s("track", name), auto], None),
+            "artist" => ("artist.getInfo", vec![a, auto], None),
+            "album" => ("album.getInfo", vec![a, s("album", name), auto], None),
+            "topTracks" => ("artist.getTopTracks", vec![a, limit, auto], Some(("toptracks", "track"))),
+            "topAlbums" => ("artist.getTopAlbums", vec![a, limit, auto], Some(("topalbums", "album"))),
+            "similar" => ("artist.getSimilar", vec![a, limit, auto], Some(("similarartists", "artist"))),
+            _ => {
+                self.fm_info_busy.remove(&key);
+                return;
+            }
+        };
+        // with a connected user the details say how often they played it
+        if list.is_none() && self.fm_connected() && !self.fm_user().is_empty() {
+            p.push(s("username", &self.fm_user()));
+        }
+        let cover = kind == "cover";
+        if cover {
+            self.fm_covers_busy += 1;
+        }
+        let what = if cover { "track".to_string() } else { kind.to_string() };
+        self.fm_call(method, p, false, false, move |a, r| {
+            let r = r.and_then(|j| match list {
+                Some((l, i)) => Ok(json!(lastfm::items(&j, l, i))),
+                None => match j.get(&what).filter(|v| v.is_object()) {
+                    Some(v) => Ok(lastfm::details(&what, v)),
+                    None => Err(FmError { code: 6, message: "Not found on Last.fm".into() }),
+                },
+            });
+            a.fm_info_busy.remove(&key);
+            if cover {
+                // only the picture is kept, and one that could not be had is not asked for again this session
+                a.fm_info.insert(key, (now_ms(), Ok(r.map(|d| d["image"].clone()).unwrap_or(Value::Null))));
+                a.fm_covers_busy -= 1;
+                if let Some((k, artist, name)) = a.fm_covers_waiting.pop_front() {
+                    a.fm_info_busy.remove(&k);
+                    a.fm_info_start(k, "cover", &artist, &name);
+                }
+            } else {
+                a.fm_info.insert(key, (now_ms(), r));
+            }
+            a.fm_info_rev += 1;
+        });
+    }
+
+    /// A Last.fm answer with what the library has of it: the library track whose cover an album (or each top album)
+    /// shows, the lengths Last.fm does not know of an album's tracks, and the library file of each top track.
+    fn fm_with_library(&self, kind: &str, artist: &str, v: &Value) -> Value {
+        let mut v = v.clone();
+        let lib = &self.lib;
+        let who = |x: &Value| x["artist"].as_str().filter(|s| !s.is_empty()).unwrap_or(artist).to_string();
+        let name = |x: &Value| x["name"].as_str().unwrap_or_default().to_string();
+        match kind {
+            "album" => {
+                if let Some(al) = lib.album_of(&who(&v), &name(&v)) {
+                    v["track"] = json!(al.tracks.first());
+                    let lens: HashMap<String, i64> = al
+                        .tracks
+                        .iter()
+                        .map(|&i| &lib.tracks[i])
+                        .filter(|t| t.duration > 0.0)
+                        .map(|t| (norm(&t.title), t.duration.round() as i64))
+                        .collect();
+                    for t in v["tracks"].as_array_mut().into_iter().flatten() {
+                        if t["seconds"].is_null() {
+                            if let Some(s) = lens.get(&norm(t["name"].as_str().unwrap_or_default())) {
+                                t["seconds"] = json!(s);
+                            }
+                        }
+                    }
+                }
+            }
+            "topAlbums" => {
+                for it in v.as_array_mut().into_iter().flatten() {
+                    if let Some(al) = lib.album_of(&who(it), &name(it)) {
+                        it["track"] = json!(al.tracks.first());
+                    }
+                }
+            }
+            "topTracks" => {
+                let entries: Vec<FmEntry> = v
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|it| FmEntry { artist: who(it), title: name(it), ..Default::default() })
+                    .collect();
+                let found: HashMap<usize, usize> =
+                    lib.history_items(&entries).into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
+                for (n, it) in v.as_array_mut().into_iter().flatten().enumerate() {
+                    if let Some(t) = found.get(&n) {
+                        it["track"] = json!(t);
+                    }
+                }
+            }
+            _ => {}
+        }
+        v
+    }
+
     pub fn fm_json(&self) -> String {
         let k = self.fm_keys();
         json!({

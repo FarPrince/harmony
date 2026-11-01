@@ -68,4 +68,10 @@ QtObject {
     }
 
     function count(word, n) { return n + " " + word + (n === 1 ? "" : "s") }
+    function fmtInt(n) { return Number(n).toLocaleString(Qt.locale("en_US"), "f", 0) }
+    /// "1 h 5 min" / "42 min", as the Rust side's fmt_long.
+    function fmtLong(sec) {
+        const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60)
+        return h > 0 ? h + " h " + m + " min" : m + " min"
+    }
 }

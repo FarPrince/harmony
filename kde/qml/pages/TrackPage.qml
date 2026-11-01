@@ -83,6 +83,14 @@ ListView {
                 cs: page.cs; kind: "outlined"; icon: Icons.edit; text: "Edit album tags"
                 onClicked: Nav.editAlbum(page.arg)
             }
+            PillButton {
+                visible: Nav.fmLookups && (page.kind === "album" || page.kind === "artist") && !page.info.missing
+                cs: page.cs; kind: "outlined"; icon: Icons.infoOutline; text: "Last.fm details"
+                onClicked: {
+                    if (page.kind === "artist") Nav.fmDetails(page.info.title, "", "")
+                    else Nav.fmDetails(page.info.links && page.info.links.length ? page.info.links[0] : page.info.artist, "", page.info.title)
+                }
+            }
         }
         // the artist's albums, or the search's artists and albums
         Loader {
@@ -219,6 +227,8 @@ ListView {
             bold: cell.now
             showExtra: page.showExtra
             wide: page.wide
+            clickable: Nav.fmLookups
+            onClicked: Nav.fmDetails(cell.artist, cell.title, cell.album)
         }
         TrackRow {
             visible: cell.local

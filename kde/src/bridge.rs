@@ -88,6 +88,7 @@ pub mod qobject {
         #[qproperty(i32, toast_rev)]
         #[qproperty(QString, toast_text)]
         #[qproperty(QString, lastfm)]
+        #[qproperty(i32, fm_info_rev)]
         #[qproperty(i32, raise_rev)]
         #[qproperty(bool, quitting)]
         type Backend = super::BackendRust;
@@ -242,6 +243,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fmRefreshHistory"]
         fn fm_refresh_history(self: Pin<&mut Backend>, kind: &QString, force: bool);
+        /// The details popup's lookups (JSON; see App::fm_info); fmInfoRev changes when one comes in.
+        #[qinvokable]
+        #[cxx_name = "fmInfo"]
+        fn fm_info(self: &Backend, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString;
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -454,6 +459,7 @@ pub struct BackendRust {
     toast_rev: i32,
     toast_text: QString,
     lastfm: QString,
+    fm_info_rev: i32,
     raise_rev: i32,
     quitting: bool,
     // what the last sync saw, so the big values are only rebuilt when they change
@@ -514,6 +520,7 @@ struct Snapshot {
     raise: bool,
     quit: bool,
     fm: Option<(i32, String)>,
+    fm_info_rev: i32,
 }
 
 impl qobject::Backend {
@@ -527,6 +534,7 @@ impl qobject::Backend {
             let mut s = Snapshot {
                 rev: a.lib.rev as i32,
                 covers_rev: a.covers_rev,
+                fm_info_rev: a.fm_info_rev,
                 cfg_rev: a.cfg_rev,
                 queue_rev: a.queue_rev,
                 track_count: a.lib.tracks.len() as i32,
@@ -693,6 +701,7 @@ impl qobject::Backend {
             b.as_mut().rust_mut().seen_fm = Some(rev);
             b.as_mut().set_lastfm(qs(&fm));
         }
+        b.as_mut().set_fm_info_rev(s.fm_info_rev);
         if let Some((rev, text)) = s.toast {
             b.as_mut().set_toast_text(qs(&text));
             b.as_mut().set_toast_rev(rev);
@@ -1142,6 +1151,12 @@ impl qobject::Backend {
         let m = msg.to_string();
         with(|a| a.show_toast(&m));
         self.sync();
+    }
+
+    fn fm_info(&self, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString {
+        let (k, a, n) = (kind.to_string(), artist.to_string(), name.to_string());
+        let v = with(|app| app.fm_info(&k, &a, &n, retry));
+        qs(&v.to_string())
     }
 
     fn fm_set_keys(self: Pin<&mut Self>, key: &QString, secret: &QString) {
