@@ -7,7 +7,12 @@ Rectangle {
     property QtObject cs: Theme.lib
     visible: opacity > 0
     opacity: Nav.selecting ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: Theme.effects } }
+    Behavior on opacity { NumberAnimation { duration: Theme.fastSpatial } }
+    // it springs up from below the edge, as Flutter's AnimatedSlide (1.4 of its height)
+    transform: Translate {
+        y: Nav.selecting ? 0 : sb.height * 1.4
+        Behavior on y { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.fastOvershoot } }
+    }
     radius: Theme.xl
     color: cs.surfaceContainerHighest
     width: row.implicitWidth + 24
