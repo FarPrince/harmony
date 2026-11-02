@@ -264,6 +264,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "chartsCustom"]
         fn charts_custom(self: Pin<&mut Backend>, from: &QString, to: &QString);
+        /// The report reads every scrobble of its period (and the one before), or stops reading them.
+        #[qinvokable]
+        #[cxx_name = "reportScan"]
+        fn report_scan(self: Pin<&mut Backend>);
+        #[qinvokable]
+        #[cxx_name = "reportCancelScan"]
+        fn report_cancel_scan(self: Pin<&mut Backend>);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -1198,6 +1205,16 @@ impl qobject::Backend {
     fn charts_custom(self: Pin<&mut Self>, from: &QString, to: &QString) {
         let (f, t) = (from.to_string(), to.to_string());
         with(|a| a.charts_custom(&f, &t));
+        self.sync();
+    }
+
+    fn report_scan(self: Pin<&mut Self>) {
+        with(|a| a.report_scan());
+        self.sync();
+    }
+
+    fn report_cancel_scan(self: Pin<&mut Self>) {
+        with(|a| a.report_cancel_scan());
         self.sync();
     }
 

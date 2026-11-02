@@ -153,6 +153,13 @@ Flickable {
                 selected: page.st.period || ""
                 onChanged: (v) => { if (v === "custom") page.pickRange(); else page.select("", v) }
             }
+            // one button, on while the report is shown; the artists, albums and tracks are opened from their own panels
+            ConnectedButtonGroup {
+                cs: page.cs
+                segments: [{ value: "report", label: "Report", icon: Icons.insights }]
+                selected: page.st.mode === "report" ? "report" : ""
+                onChanged: page.select(page.st.mode === "report" ? "all" : "report", "")
+            }
         }
 
         // the scrobbles and the tags of the period
@@ -191,7 +198,8 @@ Flickable {
                 id: loader
                 y: 12
                 width: parent.width
-                sourceComponent: page.view.mode === "all" ? panels : ["artists", "albums", "tracks"].indexOf(page.view.mode) >= 0 ? fullChart : null
+                sourceComponent: page.view.mode === "all" ? panels : page.view.mode === "report" ? report
+                    : ["artists", "albums", "tracks"].indexOf(page.view.mode) >= 0 ? fullChart : null
             }
         }
     }
@@ -278,6 +286,16 @@ Flickable {
                     }
                 }
             }
+        }
+    }
+
+    // ── the report of the period ──
+    Component {
+        id: report
+        ReportView {
+            width: parent ? parent.width : 0
+            cs: page.cs
+            r: page.view.report || ({})
         }
     }
 
