@@ -161,20 +161,25 @@ Not checked: anything that needs listening or the real desktop. That covers:
 4. **Fragile Qt 6.11 patterns.** `qmllint` (Qt 6.11) reports many unresolved types because the module isn't found from
    the build tree. Real problems were found by running, not by lint. More Qt-version issues like the ones above may hide
    in pages no driver opened (the dialogs' edge cases, drag and drop).
-5. **Flutter has no MPRIS fallback name.** A second Flutter instance gets no MPRIS. That's on the Flutter side
-   (`lib/core/mpris.dart`).
-6. **The regenerated `.qsb` shaders** from Qt 6.11's `qsb` are not committed (see Build).
+5. ~~Flutter has no MPRIS fallback name~~: fixed in `36afc2a`. A second instance takes
+   `org.mpris.MediaPlayer2.harmony.instance<pid>`.
+6. ~~The regenerated `.qsb` shaders are not committed~~: fixed in `8db4d7c`. `build.rs` asks `qsb` for the format
+   Qt 6.4 reads, and the shaders are committed as Qt 6.11 compiles them.
 
 ## Not ported yet (not bugs)
 
-- Last.fm: scrobbling, history pages, charts, the report, details.
-- Artist pictures from Deezer.
-- Now playing's "Images" background.
-- The lyrics font picker.
-- The cover-and-title flight between the play bar and Now playing.
-- The narrow-window play bar.
+All of these were ported after this test, on the same branch:
+
+- Artist pictures, a local `artist.jpg` then Deezer (`acfb0c4`); the Images background (`64a37a5`); the lyrics font
+  picker (`881443c`); the cover-and-title flight (`b6e8039`); the narrow-window play bar (`c31c956`).
+- Last.fm: scrobbling and its Settings section (`768240f`), the history pages (`85f9711`), the details popup
+  (`a7ec0e7`), the Charts tab (`b76f6f8`) and the report (`8f5eb96`, `6dfc1da`). They were tested off-screen against a
+  local fake Last.fm server, not yet against the real service.
 
 ## Recommendation
+
+*Written on 2026-10-25, when the port still lacked Last.fm and several visual features. Those are ported now (see
+above), so the first reason below no longer holds; the GPU numbers still do.*
 
 On this GPU, the Qt port really is lighter: 3–5× less GPU and about half the CPU while something moves, with the same
 zero cost when nothing moves. In absolute terms, though, the current Flutter build is already small: at most about
