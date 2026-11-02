@@ -227,7 +227,7 @@ Flickable {
                 return x
             }
             height: wide ? page.cardH : at(3) - 12 * (1 - t)
-            NumberAnimation { id: grow; target: ps; property: "t"; duration: 380; easing.type: Easing.InOutCubic }
+            NumberAnimation { id: grow; target: ps; property: "t"; duration: 380; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized }
             function open(k) {
                 if (grow.running) return
                 grown = k
@@ -239,7 +239,7 @@ Flickable {
                 grow.to = 1
                 grow.start()
             }
-            NumberAnimation { id: scrollTop; property: "contentY"; duration: 380; easing.type: Easing.InOutCubic }
+            NumberAnimation { id: scrollTop; property: "contentY"; duration: 380; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized }
             Connections {
                 target: grow
                 function onFinished() { if (ps.t === 1) page.select(ps.grown, "", true) }
