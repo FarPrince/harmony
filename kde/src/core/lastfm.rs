@@ -109,7 +109,7 @@ pub fn call_for(
     let body = params.iter().map(|(k, v)| format!("{}={}", encode(k), encode(v))).collect::<Vec<_>>().join("&");
     let send = || -> Result<(Vec<u8>, String), i32> {
         let mut c = Command::new("curl");
-        c.args(["-s", "--connect-timeout", "8", "--max-time", &max_secs.to_string(), "-A", "harmony/0.1", "-w", "\n%{http_code}"]);
+        c.args(["-s", "--connect-timeout", "8", "--max-time", &max_secs.to_string(), "-A", concat!("harmony/", env!("CARGO_PKG_VERSION")), "-w", "\n%{http_code}"]);
         if post {
             c.args(["-H", "Content-Type: application/x-www-form-urlencoded; charset=utf-8"]);
         } else {

@@ -94,7 +94,7 @@ pub fn pick_picture(search: &Value, artist: &str) -> Option<String> {
 fn get(url: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, String> {
     let mut c = Command::new("curl");
     c.args(["-sfL", "--connect-timeout", "8", "--max-time", "15", "--max-filesize", "8388608"])
-        .args(["-A", "harmony/0.1"]);
+        .args(["-A", concat!("harmony/", env!("CARGO_PKG_VERSION"))]);
     if !query.is_empty() {
         c.arg("-G");
         for (k, v) in query {
