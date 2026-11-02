@@ -199,38 +199,67 @@ ApplicationWindow {
                 }
             }
 
-            // the page; a new one fades in and slides up a little
-            Loader {
-                id: pageLoader
+            // The page. As Flutter's AnimatedSwitcher: a new one (a fresh copy, even of the same kind) fades in and rises a
+            // little over the old one, which fades out and then unloads.
+            Item {
+                id: pages
                 anchors.top: topBar.bottom
                 anchors.topMargin: 4
                 width: parent.width
                 height: parent.height - y
-                readonly property var dest: Nav.dest
+                property PageSlot front: pa
                 property string lastKind: ""
+                readonly property var dest: Nav.dest
+                onDestChanged: {
+                    // refining a search updates the results in place: fading them in again on every key felt slow
+                    if (dest.kind === "search" && lastKind === "search") front.dest = dest
+                    else show(dest)
+                    lastKind = dest.kind
+                }
+                Component.onCompleted: { lastKind = dest.kind; pa.dest = dest; pa.active = true }
+                function show(d) {
+                    swap.stop() // a page still fading in becomes the old one from where it is
+                    const back = front === pa ? pb : pa
+                    back.active = false
+                    back.dest = d
+                    back.active = true
+                    back.z = 1
+                    front.z = 0
+                    front = back
+                    swap.start()
+                }
+                PageSlot { id: pa }
+                PageSlot { id: pb }
+                ParallelAnimation {
+                    id: swap
+                    readonly property PageSlot old: pages.front === pa ? pb : pa
+                    NumberAnimation { target: pages.front; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: pages.front; property: "y"; from: pages.height * .025; to: 0; duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
+                    NumberAnimation { target: swap.old; property: "opacity"; to: 0; duration: 260; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: swap.old; property: "y"; to: pages.height * .025; duration: 260; easing.type: Easing.InCubic }
+                    onFinished: swap.old.active = false
+                }
+            }
+            component PageSlot: Loader {
+                id: slot
+                property var dest: null
+                width: pages.width
+                height: pages.height
+                enabled: pages.front === slot
+                active: false
                 sourceComponent: {
-                    switch (dest.kind) {
+                    switch (dest ? dest.kind : "") {
                     case "albums": case "artists": case "genres": return gridPage
                     case "settings": return settingsPage
                     case "charts": return chartsPage
                     default: return trackPage
                     }
                 }
-                // refining a search updates the results in place: fading them in again on every key felt slow
-                onDestChanged: {
-                    if (!(dest.kind === "search" && lastKind === "search")) appear.restart()
-                    lastKind = dest.kind
-                }
-                ParallelAnimation {
-                    id: appear
-                    NumberAnimation { target: pageLoader.item; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: pageLoader.item; property: "y"; from: pageLoader.height * .025; to: 0; duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
-                }
+                Component { id: trackPage; TrackPage { kind: slot.dest.kind; arg: slot.dest.arg } }
+                Component { id: gridPage; GridPage { kind: slot.dest.kind } }
+                Component { id: settingsPage; SettingsPage {} }
+                Component { id: chartsPage; ChartsPage {} }
             }
-            Component { id: trackPage; TrackPage { kind: pageLoader.dest.kind; arg: pageLoader.dest.arg } }
-            Component { id: gridPage; GridPage { kind: pageLoader.dest.kind } }
-            Component { id: settingsPage; SettingsPage {} }
-            Component { id: chartsPage; ChartsPage {} }
 
             SelectionBar {
                 anchors.horizontalCenter: parent.horizontalCenter
