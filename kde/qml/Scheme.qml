@@ -1,15 +1,33 @@
 import QtQuick
 
 // One Material color scheme: from the backend's JSON, or a blend of two schemes ([from] → [to] by [t]), as the play
-// bar is while Now playing opens.
+// bar is while Now playing opens. With [animate], a new scheme fades in over 200 ms, as MaterialApp's AnimatedTheme.
 QtObject {
     id: s
     property string json: ""
     property QtObject from: null
     property QtObject to: null
     property real t: 0
+    property bool animate: false
 
     readonly property var raw: json === "" ? ({}) : JSON.parse(json)
+    property var old: ({})
+    property real k: 1
+    property var _shown: ({})
+    onRawChanged: {
+        if (animate && Object.keys(_shown).length > 0) {
+            // from the colors on screen, even halfway through a fade
+            const now = {}
+            for (const n in _shown) now[n] = k >= 1 || old[n] === undefined ? _shown[n] : mix(old[n], _shown[n], k)
+            old = now; k = 0; fade.restart()
+        }
+        _shown = raw
+    }
+    function mix(a, b, k) {
+        const x = Qt.tint(a, "transparent"), y = Qt.tint(b, "transparent")
+        return Qt.rgba(x.r + (y.r - x.r) * k, x.g + (y.g - x.g) * k, x.b + (y.b - x.b) * k, x.a + (y.a - x.a) * k)
+    }
+    property NumberAnimation fade: NumberAnimation { target: s; property: "k"; from: 0; to: 1; duration: 200 }
 
     // Roles named on… in Material are fg… here: a QML property called onPrimary would read as a signal handler.
     function pick(name) {
@@ -20,7 +38,8 @@ QtObject {
             if (t >= 1) return b
             return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
         }
-        return raw[name] !== undefined ? raw[name] : "#ff808080"
+        const b = raw[name] !== undefined ? raw[name] : "#ff808080"
+        return k >= 1 || old[name] === undefined ? b : mix(old[name], b, k)
     }
 
     readonly property color primary: pick("primary")

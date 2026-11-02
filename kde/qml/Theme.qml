@@ -8,7 +8,7 @@ QtObject {
     /// The Backend singleton, set by the window (a singleton of this module importing the module would be a cycle).
     property QtObject backend: null
 
-    readonly property Scheme lib: Scheme { json: theme.backend ? theme.backend.scheme : "" }
+    readonly property Scheme lib: Scheme { json: theme.backend ? theme.backend.scheme : ""; animate: true }
     readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : "" }
     /// The play bar belongs to both worlds: its colors blend from the library theme to the Now playing one.
     readonly property Scheme bar: Scheme { from: theme.lib; to: theme.np; t: theme.npProgress }
