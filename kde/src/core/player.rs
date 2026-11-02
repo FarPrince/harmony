@@ -18,7 +18,7 @@ pub enum ReplayGain {
 pub enum Effect {
     /// A track was loaded (its library index): Last.fm "now playing", the cover colors, the lyrics.
     TrackStarted(usize),
-    /// The local play count rises (30 s or half the track).
+    /// The local play count rises (75% of the track heard).
     CountPlay(usize),
     /// Half the track (at most 4 min) has played: the Last.fm scrobble point; with when it started (epoch s).
     Scrobble(usize, i64),
