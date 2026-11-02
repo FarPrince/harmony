@@ -80,8 +80,8 @@ ApplicationWindow {
             styleFade.restart()
         }
         Component.onCompleted: bgA.sourceComponent = comp(style) // set once, not bound: the old layer stays as it is
-        Loader { id: bgA; anchors.fill: parent; active: win.npT > 0 && sourceComponent !== null; sourceComponent: null }
-        Loader { id: bgB; anchors.fill: parent; active: win.npT > 0 && sourceComponent !== null; sourceComponent: null }
+        Loader { id: bgA; anchors.fill: parent; active: win.npT > 0; sourceComponent: null }
+        Loader { id: bgB; anchors.fill: parent; active: win.npT > 0; sourceComponent: null }
         SequentialAnimation {
             id: styleFade
             NumberAnimation { target: npBg.front; property: "opacity"; to: 1; duration: 700; easing.type: Easing.InOutCubic }
