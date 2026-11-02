@@ -20,21 +20,65 @@ Item {
         function onTickChanged() { if (Nav.tick % 2 === 0) bg.t = Nav.elapsed / 1000 / 50 * 2 * Math.PI }
     }
 
-    Rectangle { anchors.fill: parent; color: "#0E0E11"; visible: frost.opacity < 1 }
-    Image {
-        id: img
-        visible: false
-        source: bg.source
-        asynchronous: true
-        smooth: true
-        sourceSize: Qt.size(480, 480)
+    // A new track's blur dissolves over the old one in 900 ms, as Flutter's AnimatedSwitcher, and the old one unloads.
+    // The blur is "" while the backend makes it, so the old one stays until it comes; only a cover-less track (still ""
+    // after a while) dissolves to the gradient.
+    readonly property bool covered: (fa.ready && fa.opacity === 1) || (fb.ready && fb.opacity === 1)
+    readonly property bool shown: (fa.ready && fa.opacity > 0) || (fb.ready && fb.opacity > 0)
+    property Frost front: fa
+    function swap(src) {
+        if (front.src === src) return
+        const back = front === fa ? fb : fa
+        dissolve.stop()
+        back.opacity = 0
+        back.z = 1
+        front.z = 0
+        back.src = src
+        front = back
+        if (back.ready || src === "") dissolve.start()
     }
-    ShaderEffect {
-        id: frost
+    onSourceChanged: {
+        if (source === "") { noCover.restart(); return }
+        noCover.stop()
+        swap(source)
+    }
+    Timer { id: noCover; interval: 1500; onTriggered: bg.swap("") }
+    Component.onCompleted: fa.src = source
+    ParallelAnimation {
+        id: dissolve
+        NumberAnimation { target: bg.front; property: "opacity"; to: 1; duration: 900 }
+        NumberAnimation { target: bg.front === fa ? fb : fa; property: "opacity"; to: 0; duration: 900 }
+        onFinished: (bg.front === fa ? fb : fa).src = ""
+    }
+
+    Rectangle { anchors.fill: parent; color: "#0E0E11"; visible: !bg.covered }
+    // no cover: the accent fading into near-black
+    Rectangle {
         anchors.fill: parent
-        visible: img.status === Image.Ready
-        opacity: img.status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 500 } }
+        visible: bg.front.src === ""
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Theme.alpha(Theme.np.primary, .35) }
+            GradientStop { position: 1; color: "#111114" }
+        }
+    }
+    Frost { id: fa; onReadyChanged: if (ready && bg.front === fa) dissolve.restart() }
+    Frost { id: fb; onReadyChanged: if (ready && bg.front === fb) dissolve.restart() }
+
+    component Frost: ShaderEffect {
+        id: frost
+        property string src: ""
+        readonly property bool ready: img.status === Image.Ready && src !== ""
+        anchors.fill: parent
+        visible: ready && opacity > 0
+        Image {
+            id: img
+            visible: false
+            source: frost.src
+            asynchronous: true
+            smooth: true
+            sourceSize: Qt.size(480, 480)
+        }
         property variant source: img
         property size size: Qt.size(width, height)
         // inverse of "grow by s, turn by r" as a 2×2 matrix (column-major)
@@ -52,20 +96,10 @@ Item {
     }
     Rectangle { // the veil alone while the cover loads
         anchors.fill: parent
-        visible: frost.opacity < 1 && bg.source !== ""
+        visible: !bg.shown && bg.front.src !== ""
         gradient: Gradient {
             GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .28) }
             GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .58) }
-        }
-    }
-    // no cover: the accent fading into near-black
-    Rectangle {
-        anchors.fill: parent
-        visible: bg.source === ""
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Theme.alpha(Theme.np.primary, .35) }
-            GradientStop { position: 1; color: "#111114" }
         }
     }
 }
