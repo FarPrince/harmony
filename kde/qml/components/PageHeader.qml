@@ -19,18 +19,18 @@ Item {
 
     Column {
         id: col
-        x: 24
+        x: Theme.margin
         y: 16
-        width: parent.width - 48
+        width: parent.width - 2 * Theme.margin
         spacing: 0
         Row {
             visible: h.coverTrack >= 0
             spacing: 24
             bottomPadding: 8
-            CoverArt { cs: h.cs; track: h.coverTrack; artist: h.artist; size: 176; radius: Theme.xl; round: h.round }
+            CoverArt { cs: h.cs; track: h.coverTrack; artist: h.artist; size: Theme.compact ? 112 : 176; radius: Theme.xl; round: h.round }
             Column {
                 anchors.bottom: parent.bottom
-                width: col.width - 200
+                width: col.width - (Theme.compact ? 112 : 176) - 24
                 spacing: 6
                 Rectangle {
                     visible: h.badge !== ""

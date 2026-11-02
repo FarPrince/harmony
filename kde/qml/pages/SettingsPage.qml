@@ -82,9 +82,9 @@ Flickable {
 
     Column {
         id: col
-        x: 24
+        x: Theme.margin
         y: 16
-        width: page.width - 48
+        width: page.width - 2 * Theme.margin
         Text { text: "Settings"; color: page.cs.fgSurface; font.pixelSize: Theme.displaySmall }
 
         Section { text: "Library" }

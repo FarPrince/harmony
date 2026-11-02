@@ -3,12 +3,14 @@ import QtQuick.Controls.Basic
 import Harmony
 
 // The queue: the playing row's top sits where the lyrics keep the current line, a third of the way down; rows fade
-// toward the edges; drag a row by its handle to move it. Clear queue sits in the top-right corner.
+// toward the edges; drag a row by its handle to move it. Clear queue sits in a header row above the list. A removed
+// row folds away before it goes, so the ones below glide up. On a narrow pane the row numbers step aside.
 Item {
     id: pane
     property QtObject cs: Theme.np
     readonly property real rowExtent: 72
-    readonly property real anchorY: height / 3
+    readonly property real anchorY: list.height / 3
+    readonly property bool slim: width < 440
 
     QueueList { id: q }
     Component.onCompleted: { q.reload(); Qt.callLater(() => scrollTo(true)) }
@@ -25,10 +27,11 @@ Item {
     }
 
     function fade(y) {
-        const f = height * .22
+        const h = list.height
+        const f = h * .22
         let a = 1
         if (y < f) a = Math.max(0, y / f)
-        else if (y > height - f) a = Math.max(0, (height - y) / f)
+        else if (y > h - f) a = Math.max(0, (h - y) / f)
         return a * a * (3 - 2 * a)
     }
     function scrollTo(jump) {
@@ -48,10 +51,36 @@ Item {
         title: "The queue is empty."
     }
 
+    Item {
+        id: header
+        width: parent.width
+        height: q.count > 0 ? 48 : 0
+        visible: q.count > 0
+        Text {
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: Theme.count("track", q.count)
+            color: pane.cs.fgSurfaceVariant
+            font.pixelSize: Theme.bodySmall
+        }
+        PillButton {
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            h: 40
+            cs: pane.cs
+            kind: "text"
+            text: "Clear queue"
+            onClicked: Backend.clearQueue()
+        }
+    }
+
     ListView {
         id: list
         WheelScroll { id: wheel; flick: list; onScrolled: scroller.stop() }
-        anchors.fill: parent
+        y: header.height
+        width: parent.width
+        height: parent.height - y
         visible: q.count > 0
         clip: true
         model: q
@@ -75,9 +104,17 @@ Item {
             readonly property color fg: cur ? pane.cs.fgSecondaryContainer : pane.cs.fgSurface
             readonly property color dim: cur ? Theme.alpha(pane.cs.fgSecondaryContainer, .75) : pane.cs.fgSurfaceVariant
             width: list.width
-            height: pane.rowExtent
+            height: pane.rowExtent * (1 - gone)
             z: handle.drag.active ? 10 : 0
-            opacity: handle.drag.active ? 1 : pane.fade(y - list.contentY + height / 2)
+            opacity: (handle.drag.active ? 1 : pane.fade(y - list.contentY + height / 2)) * (1 - gone)
+            clip: gone > 0
+            property real gone: 0
+            NumberAnimation {
+                id: leave
+                target: row; property: "gone"; to: 1
+                duration: Theme.fastSpatial; easing.type: Easing.InOutCubic
+                onFinished: Backend.removeFromQueue(row.index)
+            }
 
             Item {
                 id: body
@@ -117,6 +154,7 @@ Item {
                     }
                     Item { width: 6; height: 1 }
                     Text {
+                        visible: !pane.slim
                         width: list.numWidth
                         anchors.verticalCenter: parent.verticalCenter
                         horizontalAlignment: Text.AlignRight
@@ -125,11 +163,11 @@ Item {
                         font.pixelSize: 12
                         font.weight: row.cur ? Font.DemiBold : Font.Normal
                     }
-                    Item { width: 10; height: 1 }
+                    Item { width: pane.slim ? 4 : 10; height: 1 }
                     CoverArt { cs: pane.cs; track: row.track; size: 44; radius: Theme.md; anchors.verticalCenter: parent.verticalCenter }
                     Item { width: 14; height: 1 }
                     Column {
-                        width: parent.width - 18 - 6 - list.numWidth - 10 - 44 - 14 - timeText.width - 40
+                        width: parent.width - 18 - 6 - (pane.slim ? 4 : list.numWidth + 10) - 44 - 14 - timeText.width - 40
                         anchors.verticalCenter: parent.verticalCenter
                         Text { width: parent.width; text: row.title; elide: Text.ElideRight; color: row.fg; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
                         Text { width: parent.width; text: row.artist; elide: Text.ElideRight; color: row.dim; font.pixelSize: 12 }
@@ -139,21 +177,10 @@ Item {
                         width: 40
                         height: parent.height
                         Icon { anchors.centerIn: parent; icon: Icons.close; size: 18; color: row.dim }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Backend.removeFromQueue(row.index) }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (!leave.running) leave.start() }
                     }
                 }
             }
         }
-    }
-    PillButton {
-        visible: q.count > 0
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.rightMargin: 8
-        h: 40
-        cs: pane.cs
-        kind: "text"
-        text: "Clear queue"
-        onClicked: Backend.clearQueue()
     }
 }

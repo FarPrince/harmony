@@ -278,15 +278,15 @@ Column {
                         color: sec.cs.surfaceContainerHigh
                         clip: true
                         readonly property string s: sec.d ? sec.d.text : ""
-                        readonly property bool long: s.length > 160 || s.indexOf("\n") >= 0
+                        readonly property bool isLong: s.length > 160 || s.indexOf("\n") >= 0
                         Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                        StateLayer { visible: card.long; tint: sec.cs.fgSurface; hovered: cardMa.containsMouse; pressed: cardMa.pressed }
+                        StateLayer { visible: card.isLong; tint: sec.cs.fgSurface; hovered: cardMa.containsMouse; pressed: cardMa.pressed }
                         MouseArea {
                             id: cardMa
                             anchors.fill: parent
-                            enabled: card.long
+                            enabled: card.isLong
                             hoverEnabled: true
-                            cursorShape: card.long ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            cursorShape: card.isLong ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: sec.textOpen = !sec.textOpen
                         }
                         Column {
@@ -305,7 +305,7 @@ Column {
                                 lineHeight: 1.15
                             }
                             Icon {
-                                visible: card.long
+                                visible: card.isLong
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 icon: sec.textOpen ? Icons.expandLess : Icons.expandMore
                                 color: sec.cs.primary

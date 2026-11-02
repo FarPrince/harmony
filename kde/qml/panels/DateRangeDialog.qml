@@ -35,7 +35,7 @@ Popup {
     function parseYmd(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null }
     function ymd(t) { return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0") }
     function mdy(t) { return t ? String(t.getMonth() + 1).padStart(2, "0") + "/" + String(t.getDate()).padStart(2, "0") + "/" + t.getFullYear() : "" }
-    function short(t) { return months[t.getMonth()] + " " + t.getDate() + (t.getFullYear() === today.getFullYear() ? "" : ", " + t.getFullYear()) }
+    function shortDate(t) { return months[t.getMonth()] + " " + t.getDate() + (t.getFullYear() === today.getFullYear() ? "" : ", " + t.getFullYear()) }
     function sameDay(a, b) { return !!a && !!b && a.getTime() === b.getTime() }
     /// A typed date, or why it isn't one.
     function read(text) {
@@ -119,7 +119,7 @@ Popup {
                 x: d.calendar ? 64 : 24
                 width: parent.width - x - 64
                 anchors.verticalCenter: parent.verticalCenter
-                text: (d.start ? d.short(d.start) : "Start date") + " – " + (d.end ? d.short(d.end) : "End date")
+                text: (d.start ? d.shortDate(d.start) : "Start date") + " – " + (d.end ? d.shortDate(d.end) : "End date")
                 elide: Text.ElideRight
                 color: d.cs.fgSurface
                 font.pixelSize: d.calendar ? Theme.headlineSmall : Theme.titleLarge

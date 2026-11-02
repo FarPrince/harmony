@@ -35,7 +35,7 @@ It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 44 and tied to its
 - **Last.fm details** for a track, an artist or an album: tags, your scrobbles, listeners and the article; an artist's top tracks, top albums and similar artists, and an album's track list.
 - **Artist pictures**: a local `artist.jpg`/`folder.jpg` first, else Deezer's public search (exact name match only, cached).
 - **Tag editor**: title, artist, album, album artist, genre, year, track, disc and cover art (replace or remove). "Edit album tags" applies to every track.
-- **Look**: cover colors or the desktop accent (portal or `kdeglobals`) or a swatch, light, dark or system theme, spring motion, a play button that morphs from a circle to a rounded square, a wavy seek bar, pill buttons and a floating play bar. The UI uses the desktop font. Below 900 px the sidebar and play bar rearrange.
+- **Look**: cover colors or the desktop accent (portal or `kdeglobals`) or a swatch, light, dark or system theme, spring motion, a play button that morphs from a circle to a rounded square, a wavy seek bar, pill buttons and a floating play bar. The UI uses the desktop font. The layout follows Material 3's window size classes, down to 360 px wide: a navigation bar and a mini player on a compact window (under 600 px), a collapsed rail on a medium one, and Now playing in two panes from 840 px or one at a time (Cover, Lyrics, Queue) below that. Layout changes spring or fade through.
 
 ### Play history and Last.fm
 

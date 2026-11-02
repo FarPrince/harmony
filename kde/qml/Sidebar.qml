@@ -8,6 +8,8 @@ Item {
     id: side
     property QtObject cs: Theme.lib
     property bool extended: true
+    /// False on a medium window, where the rail stays collapsed (Material 3): the toggle hides.
+    property bool canExtend: true
     readonly property real openWidth: 236
     readonly property real closedWidth: 76
     property real w: extended ? openWidth : closedWidth
@@ -97,6 +99,9 @@ Item {
         Item {
             width: 52
             height: 52 + 12
+            opacity: side.canExtend ? 1 : 0
+            enabled: side.canExtend
+            Behavior on opacity { NumberAnimation { duration: Theme.effects } }
             Rectangle {
                 width: 52; height: 52; radius: 26
                 color: "transparent"

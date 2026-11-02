@@ -16,7 +16,9 @@ Item {
 
     function rect(slot) {
         const it = Nav.probes[slot]
-        if (!it) return null
+        // a piece that is not on screen (Now playing's lyrics pane on a narrow window, a cover too small to show)
+        // has nowhere to fly: the open then just fades
+        if (!it || !it.visible || it.width <= 0 || it.height <= 0) return null
         const p = it.mapToItem(f, 0, 0)
         return Qt.rect(p.x, p.y, it.width, it.height)
     }
@@ -41,6 +43,13 @@ Item {
         enabled: false
         property int frames: 0
         function onFrameSwapped() {
+            // the landing spot can still move while the pieces fly (the play bar changes its form as Now playing opens
+            // or closes): follow it
+            if (anim.running) {
+                const now = f.measure(f.opening)
+                if (now !== null) f.to = now
+                return
+            }
             // Now playing loads once its fade has started, a frame or two after it opens
             f.to = f.measure(f.opening)
             if (f.to === null && ++waitFrame.frames < 10) return
@@ -49,13 +58,14 @@ Item {
             f.e = 0
             Nav.flying = true // the real pieces hide in the frame the copies first show
             anim.start()
+            waitFrame.enabled = true
         }
     }
     NumberAnimation {
         id: anim
         target: f; property: "e"; from: 0; to: 1
         duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot
-        onFinished: { Nav.flying = false; f.from = null }
+        onFinished: { waitFrame.enabled = false; Nav.flying = false; f.from = null }
     }
 
     function lerp(a, b) { return a + (b - a) * e }

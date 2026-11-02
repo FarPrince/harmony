@@ -9,13 +9,20 @@ ApplicationWindow {
     id: win
     width: 1280
     height: 820
-    minimumWidth: 640
-    minimumHeight: 520
+    minimumWidth: 360
+    minimumHeight: 480
     visible: true
     title: "Harmony"
     color: Theme.lib.surface
 
-    readonly property bool wide: width > 900
+    // Material 3 window size classes: a navigation bar on a compact window, a collapsed rail on a medium one, the rail
+    // the user chose (open or collapsed) from expanded up
+    Binding { target: Theme; property: "windowWidth"; value: win.width }
+    Binding { target: Theme; property: "windowHeight"; value: win.height }
+    LayoutMotion { id: navMode; source: Theme.compact ? "bar" : Theme.medium ? "rail" : "open" }
+    /// 1 while the navigation bar replaces the rail (the rail slides out, the bar rises in)
+    property real barT: navMode.value === "bar" ? 1 : 0
+    Behavior on barT { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
     readonly property bool np: Nav.npOpen && Backend.hasTrack
     readonly property bool inUse: active && visibility !== Window.Minimized
 
@@ -117,14 +124,16 @@ ApplicationWindow {
         Sidebar {
             id: sidebar
             height: parent.height
-            extended: win.wide && !Theme.get("sidebarCollapsed", false)
-            x: -width * win.sideT
-            visible: win.npT < 1
+            extended: navMode.value === "open" && !Theme.get("sidebarCollapsed", false)
+            canExtend: navMode.value === "open"
+            x: -width * Math.min(1, win.sideT + win.barT)
+            visible: win.npT < 1 && win.barT < 1
         }
         Item {
             id: library
-            anchors.left: sidebar.right
-            anchors.leftMargin: sidebar.x
+            // the page follows the rail out twice as fast as it slides (as before), and fills the window once it is gone
+            anchors.left: parent.left
+            anchors.leftMargin: (1 - win.barT) * (sidebar.width - 2 * sidebar.width * win.sideT)
             anchors.right: parent.right
             height: parent.height
             opacity: 1 - win.npT
@@ -134,7 +143,7 @@ ApplicationWindow {
             // top bar: back, forward, search, the scan's progress
             Row {
                 id: topBar
-                x: 16
+                x: Theme.margin
                 y: 12
                 height: 52
                 spacing: 8
@@ -152,7 +161,7 @@ ApplicationWindow {
                 }
                 TextField {
                     id: search
-                    width: Math.min(560, library.width - 32 - (Nav.stack.length > 1 ? 52 : 0) - (Nav.canGoForward ? 52 : 0) - (Backend.scanning ? 160 : 0))
+                    width: Math.min(560, library.width - 2 * Theme.margin - (Nav.stack.length > 1 ? 52 : 0) - (Nav.canGoForward ? 52 : 0) - (Backend.scanning ? 160 : 0))
                     height: 52
                     anchors.verticalCenter: parent.verticalCenter
                     placeholderText: "Search tracks, albums, artists"
@@ -283,10 +292,20 @@ ApplicationWindow {
         id: bar
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.bottom: navBar.top
         onOpenAudioInfo: (item) => win.showAudioInfo(item)
         onOpenAudioPanel: (item) => audioPanel.openOver(item)
         onOpenLyricsPanel: (item) => lyricsPanel.openOver(item)
+    }
+
+    // a compact window's navigation bar, under the play bar; it slides away while Now playing is open
+    NavBar {
+        id: navBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        meta: sidebar.meta
+        reveal: win.barT * (1 - win.sideT)
     }
 
     // the cover, title and artists gliding between the play bar and Now playing, over both
@@ -309,8 +328,8 @@ ApplicationWindow {
 
     Toast {
         id: toast
-        x: 24
-        y: win.height - bar.height - height - 8
+        x: Theme.margin
+        y: win.height - bar.height - navBar.height - height - 8
     }
 
     // ── menus, panels, dialogs ──

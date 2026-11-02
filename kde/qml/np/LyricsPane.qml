@@ -9,7 +9,8 @@ Item {
     id: pane
     property QtObject cs: Theme.np
     readonly property real small: Theme.get("np.lyricsSmall", 28)
-    readonly property real big: Theme.get("np.lyricsBig", 64)
+    // a narrow pane lays the lines out smaller, so the current one still has a few words per line
+    readonly property real big: Math.max(small, Math.min(Theme.get("np.lyricsBig", 64), Math.floor(width / 36) * 4))
     readonly property real s: Math.max(0.05, Math.min(1, small / big))
     readonly property string align: Theme.get("np.align", "start")
     readonly property string family: Theme.get("np.font", "") || ""

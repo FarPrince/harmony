@@ -138,13 +138,14 @@ Flickable {
             }
         }
         Flow {
-            x: 24
-            width: parent.width - 48
+            x: Theme.margin
+            width: parent.width - 2 * Theme.margin
             topPadding: 4
             bottomPadding: 8
             spacing: 16
             ConnectedButtonGroup {
                 cs: page.cs
+                maxWidth: parent.width
                 segments: page.periods.map(p => ({ value: p[0], label: p[1] })).concat([{
                     value: "custom",
                     label: page.st.period === "custom" ? page.fmtRange(page.st.from, page.st.to) : "Custom",
@@ -166,8 +167,8 @@ Flickable {
         Item {
             id: overview
             visible: page.oview.mode !== "report"
-            x: 24
-            width: parent.width - 48
+            x: Theme.margin
+            width: parent.width - 2 * Theme.margin
             height: visible ? 8 + (wide ? 250 : 250 + 12 + 200) : 0
             readonly property bool wide: width >= 1000
             transform: Translate { y: overviewFade.lift }
@@ -190,8 +191,8 @@ Flickable {
 
         Item {
             id: content
-            x: 24
-            width: parent.width - 48
+            x: Theme.margin
+            width: parent.width - 2 * Theme.margin
             height: loader.item ? 12 + loader.item.height : 0
             transform: Translate { y: contentFade.lift }
             Loader {

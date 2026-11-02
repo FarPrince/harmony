@@ -17,6 +17,8 @@ QtObject {
 
     property bool npOpen: false
     property string npTab: "lyrics"
+    /// Below 840 px Now playing shows one pane at a time: "cover", "lyrics" or "queue" (lyrics and queue follow npTab).
+    property string npView: "cover"
     /// 0 = library, 1 = Now playing; animated by the shell.
     property real npProgress: 0
     /// While the cover, title and artists fly between the play bar and Now playing (see Flight), the real ones hide.
@@ -100,6 +102,7 @@ QtObject {
     function openNowPlaying(tab) {
         if (!Backend.hasTrack) return
         if (tab) npTab = tab
+        npView = tab ? tab : "cover"
         npOpen = true
     }
 
