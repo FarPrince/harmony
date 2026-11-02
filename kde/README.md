@@ -2,8 +2,9 @@
 
 An experimental port of Harmony's UI to Qt Quick, the toolkit KDE Plasma itself is built on, with the app logic in
 Rust ([cxx-qt](https://github.com/KDAB/cxx-qt) bridges the two). It keeps the Flutter app's Material 3 Expressive look
-and reads and writes the same files (`~/.local/share/harmony`: `library.json`, `config.json`, `covers/`), so both
-builds share one library, one queue and one set of settings.
+and features, and reads and writes the same files (`~/.local/share/harmony`: `library.json`, `config.json`, `covers/`,
+`artists/` and the Last.fm caches), so both builds share one library, one queue, one set of settings and one Last.fm
+sign-in.
 
 The point of the port is drawing cost. Flutter redraws the whole window for every frame. Qt Quick keeps a retained
 scene graph: an unchanged frame costs nothing, and a moving wave only moves an already uploaded layer.
@@ -14,7 +15,7 @@ Needs Rust (1.85 or newer), Qt 6.4 or newer (Quick, Quick Controls, Quick Shapes
 
 ```bash
 # Fedora
-sudo dnf install qt6-qtdeclarative-devel qt6-qtshadertools-devel mpv-libs-devel rust cargo
+sudo dnf install qt6-qtdeclarative-devel qt6-qtbase-private-devel qt6-qtshadertools-devel mpv-devel rust cargo
 # Debian / Ubuntu
 sudo apt install qt6-declarative-dev qt6-shadertools-dev qml6-module-qtquick-shapes qml6-module-qtquick-controls \
   qml6-module-qtquick-dialogs qml6-module-qtquick-layouts libmpv-dev cargo
@@ -25,44 +26,61 @@ QMAKE=$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake) cargo build --release
 ```
 
 `HARMONY_DATA` points it at another data folder, as for the Flutter app. If `qsb` is not at `/usr/lib/qt6/bin/qsb`,
-set `QSB`.
+set `QSB`. On Fedora, Qt sends the app's messages to the journal when stderr is not a terminal;
+`QT_FORCE_STDERR_LOGGING=1` keeps them on stderr.
+
+`scripts/install.sh` installs the release build for the current user, without root: `~/.local/bin/harmony-kde` and
+"Harmony (Qt)" in the application launcher, under the app id `harmony.rust`. `scripts/install.sh --remove` takes it
+away again and keeps the library data.
+
+`cargo test --release` runs the unit tests of the core (queue, synced lyrics, artist splitting and pictures, formatting,
+Audio info, the Last.fm API, the charts and the report).
 
 ## Layout
 
 ```
 src/core/     library (lofty tags, covers, scanning), lyrics and their matching, queue, player (libmpv),
-              Material colors (material-colors), MPRIS / accent portal / inhibit (zbus)
-src/app.rs    the app's state and behavior, apart from Qt
+              Material colors (material-colors), MPRIS / accent portal / inhibit (zbus), artist pictures,
+              Last.fm (the API, the charts and the report's figures)
+src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts and the report)
 src/bridge.rs the Backend singleton and the list models QML sees
 qml/          Theme, Nav (pages, history, selection, the slow clock), the shell, pages, Now playing, panels
 shaders/      the rounded cover corners and the frosty background (compiled to .qsb at build time)
+scripts/      install.sh, and gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md)
 ```
 
 ## What is ported
 
-- Library: tracks (sortable columns), albums, artists, genres, recently added, recently played and most played (local
-  counts), live search with artists, albums and tracks, album / artist / genre pages, scanning, refresh and reindex,
-  refresh on launch, visible tabs, statistics.
+Everything the Flutter app does:
+
+- Library: tracks (sortable columns), albums, artists, genres, recently added, recently played and most played, live
+  search with artists, albums and tracks, album / artist / genre pages, scanning, refresh and reindex, refresh on
+  launch, visible tabs, statistics. Artist pictures: a local `artist.jpg` first, then Deezer, cached as Flutter's.
 - Selecting several (Ctrl+click, Shift+click, the check box on tiles), the selection bar and menu.
 - Queue: play next, add, remove, drag to reorder, clear, shuffle and repeat; it resumes where it was left.
 - Audio: libmpv with crossfade (two players), speed, pitch apart from speed, boost to 300%, ReplayGain with pre-amp,
-  exclusive audio; Audio info.
+  exclusive audio; Audio info as a signal path with the output device and badges. A play counts once 75% of the
+  track has been heard.
 - Lyrics, local only: tags, files beside the track and in the library and lyrics folders (the same matching rules),
-  synced scrolling with the current line a third of the way down, click a line to seek, edit lyrics, lyrics settings.
-- Now playing: the frosty animated background (or the gradient), cover, links to the artist, album and genre, the
-  audio format line, Lyrics | Queue.
+  synced scrolling with the current line a third of the way down, click a line to seek, edit lyrics, lyrics settings
+  (size range, alignment, any installed font).
+- Now playing: the frosty animated background, the gradient or your own images, cover, links to the artist, album and
+  genre, the audio format line, Lyrics | Queue, and the cover and title flying in from the play bar.
+- Last.fm, with your own API key and a browser sign-in: scrobbling and now playing, an offline queue, the profile in
+  Settings; Recently played and Most played from your whole Last.fm history, matched to library files; the details
+  popup for a track, artist or album; the Charts tab (periods or a custom range, movement since the period before,
+  the scrobble bars and the tag cloud); and the listening report.
 - The look: cover colors (dynamic color) or the desktop accent (portal or `kdeglobals`) or a swatch, light, dark or
   system theme, the morphing play button, the wavy seek bar, pill buttons, the connected button group, segmented
-  settings lists, the loading shape, the floating play bar.
+  settings lists, the loading shape, the floating play bar (and its narrow-window layout).
 - MPRIS 2 (media keys, the Plasma media widget), and no sleep while playing (the Inhibit portal).
 - Tag editor (track and album, cover replace or remove), track info, keyboard shortcuts.
 
-## Not ported yet
+## Differences from the Flutter app
 
-Last.fm (scrobbling, history pages, charts, the report, details), artist pictures from Deezer, Now playing's
-"Images" background and the choice of any installed font for lyrics, the cover-and-title flight between the play bar
-and Now playing, and the narrow-window layout of the play bar. There are unit tests for the core (queue, lyrics,
-artist splitting, formatting) but none for the UI yet.
+- The UI uses the desktop font (Noto Sans on Plasma), not Roboto, as a Plasma app should.
+- Scrolling follows Plasma: a fixed step per mouse-wheel notch, and Flutter's touchpad feel.
+- There are unit tests for the core but none for the UI; the UI was checked with QML drivers off-screen and by hand.
 
 ## Measurements
 
@@ -81,4 +99,5 @@ time of llvmpipe plus the render thread, in % of one core.
 | Minimized while playing | — | — | 0 |
 
 On a real GPU these costs are a fraction of what they are here, and their ratio may differ: llvmpipe is bound by
-filling pixels, which a GPU does cheaply.
+filling pixels, which a GPU does cheaply. LOCAL-TEST.md has the numbers measured on a real GPU (a Radeon 780M): there
+the Qt port uses about 3–5× less GPU and about half the CPU while something moves.
