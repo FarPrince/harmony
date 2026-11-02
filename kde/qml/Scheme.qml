@@ -23,7 +23,7 @@ QtObject {
         }
         _shown = raw
     }
-    function mix(a, b, k) {
+    function mix(a, b, k) { // a and b may be colors or the scheme's color strings
         const x = Qt.tint(a, "transparent"), y = Qt.tint(b, "transparent")
         return Qt.rgba(x.r + (y.r - x.r) * k, x.g + (y.g - x.g) * k, x.b + (y.b - x.b) * k, x.a + (y.a - x.a) * k)
     }
@@ -36,7 +36,7 @@ QtObject {
             const a = from[prop], b = to[prop]
             if (t <= 0) return a
             if (t >= 1) return b
-            return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+            return mix(a, b, t)
         }
         const b = raw[name] !== undefined ? raw[name] : "#ff808080"
         return k >= 1 || old[name] === undefined ? b : mix(old[name], b, k)
