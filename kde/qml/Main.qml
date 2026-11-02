@@ -21,10 +21,11 @@ ApplicationWindow {
 
     SystemPalette { id: sys; colorGroup: SystemPalette.Active }
     Component.onCompleted: {
-        Theme.backend = Backend
         Backend.init()
         Backend.setSystemDark(sys.window.hslLightness < 0.5)
         Backend.setWindowInUse(inUse)
+        // only now, so the first colors already know a dark desktop (else they faded from light to dark at startup)
+        Theme.backend = Backend
         const size = Qt.application.arguments.indexOf("--size")
         if (size > 0) {
             const wh = Qt.application.arguments[size + 1].split("x")
