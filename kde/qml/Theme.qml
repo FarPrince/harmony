@@ -42,6 +42,22 @@ QtObject {
     readonly property int slowEffects: 275
     readonly property real fastOvershoot: 1.6
     readonly property real overshoot: 0.6
+    // Flutter's easeInOutCubicEmphasized: two cubics joined at (1/6, .4), as a BezierSpline and as a function of t
+    readonly property var emphasized: [.05, 0, .133333, .06, .166666, .4, .208333, .82, .25, 1, 1, 1]
+    function cubic(x1, y1, x2, y2, t) {
+        const at = (a, b, s) => 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s
+        let lo = 0, hi = 1
+        for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (at(x1, x2, m) < t) lo = m; else hi = m }
+        return at(y1, y2, (lo + hi) / 2)
+    }
+    function emphasize(t) {
+        const mx = .166666, my = .4
+        if (t <= 0) return 0
+        if (t >= 1) return 1
+        if (t < mx) return my * cubic(.05 / mx, 0, .133333 / mx, .06 / my, t / mx)
+        return my + (1 - my) * cubic((.208333 - mx) / (1 - mx), (.82 - my) / (1 - my), (.25 - mx) / (1 - mx), 1, (t - mx) / (1 - mx))
+    }
+    function inOutCubic(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 }
 
     // ── type (Material 3 sizes, emphasized weights) ──
     readonly property int displaySmall: 36

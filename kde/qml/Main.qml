@@ -46,10 +46,20 @@ ApplicationWindow {
     onClosing: Backend.flush()
 
     // 0 = library, 1 = Now playing: everything that cross-fades between the two hangs off this one value.
-    property real npT: np ? 1 : 0
-    Behavior on npT { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+    // As Flutter's: one linear clock over 420 ms (a reversal takes only the time already run); the cross-fades follow
+    // it on the emphasized curve, the sidebar on easeInOutCubic over its first 70%.
+    property real npLin: 0
+    readonly property real npT: Theme.emphasize(npLin)
+    readonly property real sideT: Theme.inOutCubic(Math.min(1, npLin / .7))
+    NumberAnimation { id: npRun; target: win; property: "npLin" }
     onNpTChanged: { Nav.npProgress = npT; Theme.npProgress = npT }
-    onNpChanged: flight.start(np)
+    onNpChanged: {
+        npRun.stop()
+        npRun.to = np ? 1 : 0
+        npRun.duration = 420 * Math.abs(npRun.to - npLin)
+        npRun.start()
+        flight.start(np)
+    }
 
     // ── Now playing's background, under everything; a new style fades in over the old one, which then unloads ──
     Item {
@@ -107,7 +117,7 @@ ApplicationWindow {
             id: sidebar
             height: parent.height
             extended: win.wide && !Theme.get("sidebarCollapsed", false)
-            x: -width * Math.min(1, win.npT / .7)
+            x: -width * win.sideT
             visible: win.npT < 1
         }
         Item {
