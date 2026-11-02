@@ -2,7 +2,7 @@
 # The release binary is built before rpmbuild runs (cargo build --release); this spec only installs it. It replaces the
 # Flutter build of the same name: an upgrade from 1.x removes that one, and the library data in ~/.local/share/harmony
 # is shared, so it is kept as it is.
-%{!?harmony_version:%global harmony_version 2.0.0}
+%{!?harmony_version:%global harmony_version 2.0.1}
 
 # a prebuilt binary: no source to build debuginfo from
 %global debug_package %{nil}
@@ -47,6 +47,9 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Mon Nov 02 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.0.1-1
+- With the system theme on a dark desktop, Harmony starts dark instead of white fading to dark
+
 * Mon Nov 02 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.0.0-1
 - Harmony is now the Qt port: a Qt Quick interface over a Rust core, in place of the Flutter build, with every feature of 1.2.0 and the same library data
 - 3-5 times less GPU use while playing; the desktop's own UI font and Plasma-style scrolling
