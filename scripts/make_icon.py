@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the Material 3 Expressive app icon: assets/icon/harmony.svg and the PNG sizes.
 A rounded-square (superellipse) tile, a round record in the accent colour, a dark label and a rounded play triangle. The accent is Breeze's `ColorScheme-Highlight`, so Plasma recolours it with the desktop accent; elsewhere the
-fallback below applies. lib/ui/record_icon.dart draws the same artwork (keep the numbers in sync).
+fallback below applies.
 Usage: scripts/make_icon.py        (needs ImageMagick with the RSVG delegate for the PNGs)"""
 import math, os, subprocess, tempfile
 
@@ -10,7 +10,7 @@ OUT = os.path.join(HERE, '..', 'assets', 'icon')
 ACCENT = '#e8a838'
 C = 128.0
 
-# Shared with lib/ui/record_icon.dart
+# The artwork, on a 256-unit canvas
 TILE_HALF, TILE_N = 120.0, 5.0          # superellipse |x/a|^n + |y/a|^n = 1
 RECORD_R = 100.0
 LABEL_R = 50.0
