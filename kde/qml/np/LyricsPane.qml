@@ -111,6 +111,7 @@ Item {
             }
         }
 
+        NumberAnimation { id: appear; target: flick; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutQuad }
         NumberAnimation { id: glide; target: flick; property: "contentY"; duration: 320; easing.type: Easing.OutCubic }
     }
 
@@ -139,7 +140,10 @@ Item {
     onWidthChanged: Qt.callLater(() => { flick.contentY = target() }) // lines wrap anew, so their heights change
     Connections {
         target: Backend
-        function onLyricsLinesChanged() { Qt.callLater(() => { flick.contentY = pane.target() }) }
+        function onLyricsLinesChanged() {
+            Qt.callLater(() => { flick.contentY = pane.target() })
+            if (pane.animate) appear.restart() // new lyrics fade in over 300 ms, as Flutter's
+        }
     }
     Component.onCompleted: Qt.callLater(() => { flick.contentY = target() })
 }

@@ -22,7 +22,17 @@ Item {
             anchors.centerIn: parent
             width: left.width
             spacing: 0
-            opacity: 1
+            // a new track's details fade in and rise 5% of their height, as Flutter's AnimatedSwitcher
+            transform: Translate { id: rise }
+            Connections {
+                target: Backend
+                function onCurPathChanged() { if (Backend.windowActive) arrive.restart() }
+            }
+            ParallelAnimation {
+                id: arrive
+                NumberAnimation { target: leftCol; property: "opacity"; from: 0; to: 1; duration: Theme.spatial; easing.type: Easing.OutQuad }
+                NumberAnimation { target: rise; property: "y"; from: leftCol.height * .05; to: 0; duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
+            }
             Item {
                 width: parent.width
                 height: left.art
