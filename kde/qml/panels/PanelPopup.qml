@@ -41,8 +41,16 @@ Popup {
         RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 2; blur: 6; color: Qt.rgba(0, 0, 0, .2) }
         Rectangle { anchors.fill: parent; radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
     }
-    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.effects } }
-    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fastEffects } }
+    // as Flutter's popover: it grows from .86 out of its bottom-right corner on the spatial spring while it fades in
+    transformOrigin: Popup.BottomRight
+    enter: Transition {
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.effects }
+        NumberAnimation { property: "scale"; from: .86; to: 1; duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
+    }
+    exit: Transition {
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fastEffects }
+        NumberAnimation { property: "scale"; from: 1; to: .86; duration: Theme.fastEffects; easing.type: Easing.InCubic }
+    }
     contentItem: Flickable {
         id: fl
         WheelScroll { flick: fl }
