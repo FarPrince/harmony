@@ -1,10 +1,10 @@
 # Harmony on Qt Quick (Rust + QML)
 
-An experimental port of Harmony's UI to Qt Quick, the toolkit KDE Plasma itself is built on, with the app logic in
-Rust ([cxx-qt](https://github.com/KDAB/cxx-qt) bridges the two). It keeps the Flutter app's Material 3 Expressive look
-and features, and reads and writes the same files (`~/.local/share/harmony`: `library.json`, `config.json`, `covers/`,
-`artists/` and the Last.fm caches), so both builds share one library, one queue, one set of settings and one Last.fm
-sign-in.
+Harmony since 2.0.0: its UI on Qt Quick, the toolkit KDE Plasma itself is built on, with the app logic in Rust
+([cxx-qt](https://github.com/KDAB/cxx-qt) bridges the two). It replaced the Flutter app (in the history up to `v1.2.0`),
+keeping its Material 3 Expressive look and features, and reads and writes the same files (`~/.local/share/harmony`:
+`library.json`, `config.json`, `covers/`, `artists/` and the Last.fm caches), so an upgrade keeps the library, the queue,
+the settings and the Last.fm sign-in.
 
 The point of the port is drawing cost. Flutter redraws the whole window for every frame. Qt Quick keeps a retained
 scene graph: an unchanged frame costs nothing, and a moving wave only moves an already uploaded layer.
@@ -25,13 +25,13 @@ QMAKE=$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake) cargo build --release
 ./target/release/harmony-kde            # --size 1920x1080 sets the window size
 ```
 
-`HARMONY_DATA` points it at another data folder, as for the Flutter app. If `qsb` is not at `/usr/lib/qt6/bin/qsb`,
+`HARMONY_DATA` points it at another data folder. If `qsb` is not at `/usr/lib/qt6/bin/qsb`,
 set `QSB`. On Fedora, Qt sends the app's messages to the journal when stderr is not a terminal;
 `QT_FORCE_STDERR_LOGGING=1` keeps them on stderr.
 
 `scripts/install.sh` installs the release build for the current user, without root: `~/.local/bin/harmony-kde` and
 "Harmony (Qt)" in the application launcher, under the app id `harmony.rust`. `scripts/install.sh --remove` takes it
-away again and keeps the library data.
+away again and keeps the library data. `scripts/build-rpm.sh` builds the RPM instead (`packaging/harmony.spec`).
 
 `cargo test --release` runs the unit tests of the core (queue, synced lyrics, artist splitting and pictures, formatting,
 Audio info, the Last.fm API, the charts and the report).
@@ -46,7 +46,8 @@ src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts 
 src/bridge.rs the Backend singleton and the list models QML sees
 qml/          Theme, Nav (pages, history, selection, the slow clock), the shell, pages, Now playing, panels
 shaders/      the rounded cover corners and the frosty background (compiled to .qsb at build time)
-scripts/      install.sh, and gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md)
+packaging/    the RPM spec and the desktop entry
+scripts/      install.sh, build-rpm.sh, and gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md)
 ```
 
 ## What is ported
