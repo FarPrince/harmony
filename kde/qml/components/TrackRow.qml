@@ -78,6 +78,7 @@ Item {
             ArtistLinks {
                 visible: !row.wide
                 width: parent.width - 8
+                maxWidth: width
                 artists: row.artists
                 color: row.dim
                 pixelSize: 12
@@ -86,6 +87,7 @@ Item {
         ArtistLinks {
             visible: row.wide
             width: row.wide ? parent.flexW * 2 / 7 : 0
+            maxWidth: width
             artists: row.artists
             color: row.dim
             pixelSize: Theme.body
