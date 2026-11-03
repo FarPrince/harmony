@@ -29,12 +29,20 @@ pub const ACCENTS: [u32; 8] = [
     0xFFE8A838, 0xFFEF6F6C, 0xFFE05FA0, 0xFF9B7BE8, 0xFF5B8DEF, 0xFF34B3C9, 0xFF3FB27F, 0xFFA6C43A,
 ];
 
+/// A job for the saver thread: a JSON file to write, or a reply once everything asked before is written.
+enum Save {
+    Write(&'static str, Value),
+    Drain(mpsc::Sender<()>),
+}
+
 pub struct App {
     pub lib: Library,
     pub player: Option<Player>,
     bus: Option<Bus>,
     post: Post,
     pool: mpsc::Sender<Box<dyn FnOnce() + Send>>,
+    /// The one thread that writes library.json and config.json, in the order asked (see [Save]).
+    saver: mpsc::Sender<Save>,
     /// The track paths and lengths the player looks up by index (shared with its closures).
     paths: Arc<Mutex<Vec<(String, f64)>>>,
 
@@ -138,12 +146,27 @@ impl App {
                     }
                 });
         }
+        // library.json and config.json are serialized and written off the UI thread (the config holds the whole saved
+        // queue, which can be megabytes), by one thread so that an older copy never lands after a newer one
+        let (saver, saves) = mpsc::channel::<Save>();
+        let dir = lib.store.dir.clone();
+        let _ = std::thread::Builder::new().name("save".into()).spawn(move || {
+            for job in saves {
+                match job {
+                    Save::Write(name, data) => Store::write_in(&dir, name, &data),
+                    Save::Drain(done) => {
+                        let _ = done.send(());
+                    }
+                }
+            }
+        });
         let mut app = App {
             lib,
             player: None,
             bus: None,
             post: post.clone(),
             pool: tx,
+            saver,
             paths: Arc::default(),
             window_active: true,
             window_focused: true,
@@ -282,15 +305,11 @@ impl App {
 
     fn write_library(&mut self) {
         self.save_gen += 1;
-        let data = self.lib.library_json();
-        let dir = self.lib.store.dir.clone();
-        let _ = self.pool.send(Box::new(move || {
-            Store {
-                covers: dir.join("covers"),
-                dir,
-            }
-            .write("library", &data)
-        }));
+        let _ = self.saver.send(Save::Write("library", self.lib.library_json()));
+    }
+
+    fn write_config(&self) {
+        let _ = self.saver.send(Save::Write("config", Value::Object(self.lib.cfg.clone())));
     }
 
     pub fn cfg_set(&mut self, k: &str, v: Value) {
@@ -302,7 +321,7 @@ impl App {
             600,
             Box::new(move |a| {
                 if a.cfg_gen == gen {
-                    a.lib.save_config();
+                    a.write_config();
                 }
             }),
         );
@@ -325,15 +344,20 @@ impl App {
             600,
             Box::new(move |a| {
                 if a.cfg_gen == gen {
-                    a.lib.save_config();
+                    a.write_config();
                 }
             }),
         );
     }
 
-    /// Before quitting: the saves that are still waiting for their timer.
+    /// Before quitting: the saves that are still waiting for their timer, after the ones already on the saver thread
+    /// (so none of those can land over these).
     pub fn flush(&mut self) {
         self.save_queue();
+        let (done, wait) = mpsc::channel();
+        if self.saver.send(Save::Drain(done)).is_ok() {
+            let _ = wait.recv();
+        }
         self.lib.save_config();
         self.lib.save_library();
     }
@@ -861,8 +885,7 @@ impl App {
         }
         self.dyn_for = Some(key.clone());
         if let Some(&s) = self.seeds.get(&key) {
-            self.dyn_seed = s;
-            self.cfg_rev += 1;
+            self.dyn_seed = s; // the scheme follows by itself: the bridge's scheme key holds the seed
             return;
         }
         let path = self.lib.tracks[i].path.clone();
@@ -876,7 +899,6 @@ impl App {
                 a.seeds.insert(key.clone(), seed);
                 if a.dyn_for.as_deref() == Some(key.as_str()) {
                     a.dyn_seed = seed;
-                    a.cfg_rev += 1;
                     a.covers_rev += 1;
                     a.update_mpris();
                 }

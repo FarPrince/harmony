@@ -13,7 +13,7 @@ settings and Last.fm sign-in. The Flutter code is in the history, up to the `v1.
 **RPM (Fedora, x86_64)**: download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it, or upgrade a 1.x install with it:
 
 ```bash
-sudo dnf install ./harmony-2.0.0-1.fc44.x86_64.rpm
+sudo dnf install ./harmony-2.1.0-1.fc44.x86_64.rpm
 ```
 
 It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 44 and tied to its Qt version; other Fedora releases need a rebuild (see [Packaging](#packaging)). It installs a `harmony` command, a menu entry and the icon.
@@ -29,13 +29,13 @@ It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 44 and tied to its
 - **Lyrics (local only)**: from tags, `.lrc`/`.txt` files beside the track (several name patterns), your library folders and extra lyrics folders. Synced scrolling; click a line to seek; edit lyrics in the app. Nothing touches the network.
 - **Now playing**: an animated frosty background (or a gradient, or your own images), animated track transitions, clickable artist, album and genre, and lyrics settings (size range, alignment, any installed font, palette, auto-open, audio format line). Lyrics and Queue share one pane.
 - **MPRIS 2**: media keys, the KDE Plasma media widget, the lock screen and `playerctl`.
-- **Stays awake**: while music plays the computer does not go to sleep, and with the window focused the screen does not lock (through the freedesktop Inhibit portal); nothing is blocked while paused.
+- **Stays awake**: while music plays the computer does not go to sleep, and with the window focused the screen does not lock or blank either (through the freedesktop Inhibit portal). With another window focused the screen blanks and locks as usual and the music keeps playing; nothing is blocked while paused.
 - **Last.fm**: bring your own API key and secret (last.fm/api/account/create) and sign in through the browser. Now playing, scrobbles at half the track length or 4 minutes, and an offline retry queue. Optionally Recently played and Most played show your Last.fm history.
 - **Charts** (needs a Last.fm login): your top tracks, albums and artists for 1 week to all time or a custom range of days, how far each moved since the period before, the scrobbles as a bar graph and a cloud of your top tags. A chart opens on the whole page from its header. The **Report** shows a period in the manner of Last.fm's year in music.
 - **Last.fm details** for a track, an artist or an album: tags, your scrobbles, listeners and the article; an artist's top tracks, top albums and similar artists, and an album's track list.
 - **Artist pictures**: a local `artist.jpg`/`folder.jpg` first, else Deezer's public search (exact name match only, cached).
 - **Tag editor**: title, artist, album, album artist, genre, year, track, disc and cover art (replace or remove). "Edit album tags" applies to every track.
-- **Look**: cover colors or the desktop accent (portal or `kdeglobals`) or a swatch, light, dark or system theme, spring motion, a play button that morphs from a circle to a rounded square, a wavy seek bar, pill buttons and a floating play bar. The UI uses the desktop font. The layout follows Material 3's window size classes, down to 360 px wide: a navigation bar and a mini player on a compact window (under 600 px), a collapsed rail on a medium one, and Now playing in two panes from 840 px or one at a time (Cover, Lyrics, Queue) below that. Layout changes spring or fade through.
+- **Look**: cover colors or the desktop accent (portal or `kdeglobals`) or a swatch, light, dark or system theme, spring motion, a play button that morphs from a circle to a rounded square, a wavy seek bar, pill buttons and a floating play bar. The UI uses the desktop font. The layout follows Material 3's window size classes, down to 360 px wide: a navigation bar and a mini player on a compact window (under 600 px), a collapsed rail on a medium one, and Now playing in two panes from 840 px or one at a time (Cover, Lyrics, Queue) below that. Layout changes spring or fade through. The window reopens at the size it was closed at, or maximized.
 
 ### Play history and Last.fm
 

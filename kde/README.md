@@ -45,7 +45,8 @@ src/core/     library (lofty tags, covers, scanning), lyrics and their matching,
 src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts and the report)
 src/bridge.rs the Backend singleton and the list models QML sees
 qml/          Theme, Nav (pages, history, selection, the slow and frame clocks), the shell, pages, Now playing, panels
-shaders/      the rounded cover corners and the frosty background (compiled to .qsb at build time)
+shaders/      the rounded cover corners, the frosty background and the lyrics / queue edge fade (compiled to .qsb at
+              build time; the .qsb files are committed too)
 packaging/    the RPM spec and the desktop entry
 scripts/      install.sh, build-rpm.sh, and gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md)
 ```

@@ -33,13 +33,18 @@ impl Store {
 
     /// Written to a .tmp file and renamed over the old one, so a crash never leaves half a file.
     pub fn write(&self, name: &str, data: &Value) {
-        let tmp = self.dir.join(format!("{name}.json.tmp"));
+        Store::write_in(&self.dir, name, data)
+    }
+
+    /// [write] into [dir], for a thread that holds only the folder.
+    pub fn write_in(dir: &std::path::Path, name: &str, data: &Value) {
+        let tmp = dir.join(format!("{name}.json.tmp"));
         let text = match serde_json::to_vec(data) {
             Ok(t) => t,
             Err(_) => return,
         };
         if std::fs::write(&tmp, text).is_ok() {
-            if let Err(e) = std::fs::rename(&tmp, self.dir.join(format!("{name}.json"))) {
+            if let Err(e) = std::fs::rename(&tmp, dir.join(format!("{name}.json"))) {
                 eprintln!("save {name} failed: {e}");
             }
         }

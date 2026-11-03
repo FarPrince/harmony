@@ -45,11 +45,11 @@ ApplicationWindow {
             win.width = Number(wh[0]); win.height = Number(wh[1])
         } else {
             // the size it was closed at (the unmaximized one, so un-maximizing goes back to it)
-            const w = Number(Theme.get("window.width", 0)), h = Number(Theme.get("window.height", 0))
-            if (w >= minimumWidth && h >= minimumHeight) { win.width = w; win.height = h }
+            const saved = Theme.get("window", {})
+            if (saved.width >= minimumWidth && saved.height >= minimumHeight) { win.width = saved.width; win.height = saved.height }
         }
         normalW = win.width; normalH = win.height
-        if (size <= 0 && Theme.get("window.maximized", false)) win.showMaximized()
+        if (size <= 0 && Theme.get("window", {}).maximized === true) win.showMaximized()
         else win.show()
     }
     // the size of the window while it is neither maximized nor full screen: what is saved, and restored next time
@@ -80,11 +80,9 @@ ApplicationWindow {
     }
     onClosing: {
         if (visibility === Window.Windowed) { normalW = width; normalH = height }
-        if (normalW > 0 && normalH > 0) {
-            Theme.set("window.width", normalW)
-            Theme.set("window.height", normalH)
-        }
-        Theme.set("window.maximized", visibility === Window.Maximized)
+        // one setting, so closing sends the config through once
+        if (normalW > 0 && normalH > 0)
+            Theme.set("window", { width: normalW, height: normalH, maximized: visibility === Window.Maximized })
         Backend.flush()
     }
 

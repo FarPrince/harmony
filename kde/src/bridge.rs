@@ -49,14 +49,12 @@ pub mod qobject {
         #[qproperty(bool, playing)]
         #[qproperty(i32, cur_index)]
         #[qproperty(QString, cur_title)]
-        #[qproperty(QString, cur_artist)]
         #[qproperty(QStringList, cur_artists)]
         #[qproperty(QString, cur_album)]
         #[qproperty(QString, cur_album_key)]
         #[qproperty(QString, cur_genre)]
         #[qproperty(i32, cur_year)]
         #[qproperty(QString, cur_path)]
-        #[qproperty(QString, cur_cover)]
         #[qproperty(QString, cur_blurred)]
         #[qproperty(QString, format_line)]
         #[qproperty(f64, position)]
@@ -109,9 +107,6 @@ pub mod qobject {
         fn set_system_dark(self: Pin<&mut Backend>, on: bool);
         #[qinvokable]
         fn flush(self: Pin<&mut Backend>);
-        #[qinvokable]
-        #[cxx_name = "quitRequested"]
-        fn quit_requested(self: &Backend) -> bool;
 
         // transport
         #[qinvokable]
@@ -447,14 +442,12 @@ pub struct BackendRust {
     playing: bool,
     cur_index: i32,
     cur_title: QString,
-    cur_artist: QString,
     cur_artists: QStringList,
     cur_album: QString,
     cur_album_key: QString,
     cur_genre: QString,
     cur_year: i32,
     cur_path: QString,
-    cur_cover: QString,
     cur_blurred: QString,
     format_line: QString,
     position: f64,
@@ -511,14 +504,12 @@ struct Snapshot {
     playing: bool,
     cur: i32,
     title: String,
-    artist: String,
     artists: Vec<String>,
     album: String,
     album_key: String,
     genre: String,
     year: i32,
     path: String,
-    cover: String,
     blurred: String,
     format_line: String,
     position: f64,
@@ -601,7 +592,6 @@ impl qobject::Backend {
                 let t = a.lib.tracks[i].clone();
                 s.artists = t.artists();
                 s.title = t.title;
-                s.artist = t.artist;
                 s.album_key = format!("{}\t{}", t.album_artist, t.album);
                 s.album = t.album;
                 s.genre = t.genre;
@@ -614,7 +604,6 @@ impl qobject::Backend {
                         format!("file://{p}")
                     }
                 };
-                s.cover = url(a.cover(i));
                 s.blurred = url(a.blurred(i));
                 s.format_line = a.audio_format_line();
                 if s.duration <= 0.0 {
@@ -649,7 +638,16 @@ impl qobject::Backend {
                 s.scheme = Some((a.scheme_json(), a.np_scheme_json(), a.dark()));
             }
             if a.cfg_rev != seen_cfg || seen_scheme.is_none() {
-                s.cfg = Some(Value::Object(a.lib.cfg.clone()).to_string());
+                // without what only the core reads: the saved queue (every path in it) and the scrobbles waiting to be
+                // sent, which would make every settings change re-send and re-parse megabytes
+                let shown: serde_json::Map<String, Value> = a
+                    .lib
+                    .cfg
+                    .iter()
+                    .filter(|(k, _)| !matches!(k.as_str(), "queue" | "lastfm.queue"))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                s.cfg = Some(Value::Object(shown).to_string());
             }
             if Some(a.fm_rev) != seen_fm || a.cfg_rev != seen_cfg {
                 s.fm = Some((a.fm_rev, a.fm_json()));
@@ -679,7 +677,6 @@ impl qobject::Backend {
         b.as_mut().set_scan_done(s.scan_done);
         b.as_mut().set_scan_total(s.scan_total);
         b.as_mut().set_cur_title(qs(&s.title));
-        b.as_mut().set_cur_artist(qs(&s.artist));
         if b.rust()
             .cur_artists
             .iter()
@@ -694,7 +691,6 @@ impl qobject::Backend {
         b.as_mut().set_cur_genre(qs(&s.genre));
         b.as_mut().set_cur_year(s.year);
         b.as_mut().set_cur_path(qs(&s.path));
-        b.as_mut().set_cur_cover(qs(&s.cover));
         b.as_mut().set_cur_blurred(qs(&s.blurred));
         b.as_mut().set_format_line(qs(&s.format_line));
         b.as_mut().set_cur_index(s.cur);
@@ -787,9 +783,6 @@ impl qobject::Backend {
         with(|a| a.flush());
     }
 
-    fn quit_requested(&self) -> bool {
-        with(|a| std::mem::take(&mut a.quit_requested))
-    }
 
     fn toggle(self: Pin<&mut Self>) {
         with(|a| {

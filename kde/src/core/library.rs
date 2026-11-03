@@ -45,6 +45,9 @@ pub struct Library {
     pub rev: u64,
     memo: HashMap<String, Vec<usize>>,
     memo_rev: u64,
+    /// What search matches, per track (title, artist, album and genre, normalized), as of [hay_rev].
+    hay: Vec<String>,
+    hay_rev: u64,
 
     /// Cover file per cover key, once looked up (None: the album has none).
     pub covers: HashMap<String, Option<String>>,
@@ -72,6 +75,8 @@ impl Library {
             rev: 0,
             memo: HashMap::new(),
             memo_rev: u64::MAX,
+            hay: Vec::new(),
+            hay_rev: u64::MAX,
             covers: HashMap::new(),
             lyrics_index: HashMap::new(),
             lyrics_folders: HashMap::new(),
@@ -465,14 +470,19 @@ impl Library {
     }
 
     // ── queries ──
-    pub fn search(&self, q: &str) -> Vec<usize> {
+    pub fn search(&mut self, q: &str) -> Vec<usize> {
+        // the normalized text is built once per library change, not per track on every keystroke
+        if self.hay_rev != self.rev {
+            self.hay = self
+                .tracks
+                .iter()
+                .map(|t| norm(&format!("{} {} {} {}", t.title, t.artist, t.album, t.genre)))
+                .collect();
+            self.hay_rev = self.rev;
+        }
         let toks: Vec<String> = norm(q).split_whitespace().map(String::from).collect();
-        (0..self.tracks.len())
-            .filter(|&i| {
-                let t = &self.tracks[i];
-                let hay = norm(&format!("{} {} {} {}", t.title, t.artist, t.album, t.genre));
-                toks.iter().all(|k| hay.contains(k.as_str()))
-            })
+        (0..self.hay.len())
+            .filter(|&i| toks.iter().all(|k| self.hay[i].contains(k.as_str())))
             .collect()
     }
 
@@ -747,12 +757,17 @@ fn write_tags(path: &str, e: &TagEdit) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-#[derive(PartialEq, PartialOrd)]
+#[derive(PartialEq)]
 enum SortKey {
     S(String),
     N(f64),
 }
 impl Eq for SortKey {}
+impl PartialOrd for SortKey {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
 impl Ord for SortKey {
     fn cmp(&self, o: &Self) -> std::cmp::Ordering {
         match (self, o) {
