@@ -38,7 +38,10 @@ pub struct App {
     /// The track paths and lengths the player looks up by index (shared with its closures).
     paths: Arc<Mutex<Vec<(String, f64)>>>,
 
+    /// The window is on screen (shown and not minimized): the position, lyrics and animations follow live.
     pub window_active: bool,
+    /// The window has the keyboard focus: only then does playing music also hold off the screen lock.
+    pub window_focused: bool,
     pub system_dark: bool,
     pub desktop_accent: Option<u32>,
     /// The seed of the playing track's cover (None: the accent is used).
@@ -143,6 +146,7 @@ impl App {
             pool: tx,
             paths: Arc::default(),
             window_active: true,
+            window_focused: true,
             system_dark: false,
             desktop_accent: None,
             dyn_seed: None,
@@ -411,12 +415,16 @@ impl App {
                 self.shown_position = pl.position;
             }
         }
+    }
+
+    pub fn set_window_focused(&mut self, on: bool) {
+        self.window_focused = on;
         self.inhibit();
     }
 
     fn inhibit(&mut self) {
         let playing = self.player.as_ref().is_some_and(|p| p.playing());
-        let focused = self.window_active;
+        let focused = self.window_focused;
         if let Some(bus) = self.bus.as_mut() {
             bus.inhibit(playing, focused);
         }

@@ -102,6 +102,9 @@ pub mod qobject {
         #[cxx_name = "setWindowInUse"]
         fn set_window_in_use(self: Pin<&mut Backend>, on: bool);
         #[qinvokable]
+        #[cxx_name = "setWindowFocused"]
+        fn set_window_focused(self: Pin<&mut Backend>, on: bool);
+        #[qinvokable]
         #[cxx_name = "setSystemDark"]
         fn set_system_dark(self: Pin<&mut Backend>, on: bool);
         #[qinvokable]
@@ -766,6 +769,10 @@ impl qobject::Backend {
     fn set_window_in_use(self: Pin<&mut Self>, on: bool) {
         with(|a| a.set_window_active(on));
         self.sync();
+    }
+
+    fn set_window_focused(self: Pin<&mut Self>, on: bool) {
+        with(|a| a.set_window_focused(on));
     }
 
     fn set_system_dark(self: Pin<&mut Self>, on: bool) {

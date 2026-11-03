@@ -28,13 +28,15 @@ ApplicationWindow {
     property real navShown: Nav.npOpen ? 0 : 1
     Behavior on navShown { Spring {} }
     readonly property bool np: Nav.npOpen && Backend.hasTrack
-    readonly property bool inUse: active && visibility !== Window.Minimized
+    /// On screen (focused or not): the live position, lyrics and animations run; minimized or hidden they rest.
+    readonly property bool inUse: visible && visibility !== Window.Minimized && visibility !== Window.Hidden
 
     SystemPalette { id: sys; colorGroup: SystemPalette.Active }
     Component.onCompleted: {
         Backend.init()
         Backend.setSystemDark(sys.window.hslLightness < 0.5)
         Backend.setWindowInUse(inUse)
+        Backend.setWindowFocused(active)
         // only now, so the first colors already know a dark desktop (else they faded from light to dark at startup)
         Theme.backend = Backend
         const size = Qt.application.arguments.indexOf("--size")
@@ -64,6 +66,7 @@ ApplicationWindow {
     onWidthChanged: keepNormal.restart()
     onHeightChanged: keepNormal.restart()
     onInUseChanged: Backend.setWindowInUse(inUse)
+    onActiveChanged: Backend.setWindowFocused(active)
     Connections {
         target: sys
         function onPaletteChanged() { Backend.setSystemDark(sys.window.hslLightness < 0.5) }
