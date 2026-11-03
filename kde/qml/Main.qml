@@ -11,7 +11,8 @@ ApplicationWindow {
     height: 820
     minimumWidth: 360
     minimumHeight: 480
-    visible: true
+    // shown from Component.onCompleted, once the size it was closed at is back (else it opened at 1280×820 and jumped)
+    visible: false
     title: "Harmony"
     color: Theme.lib.surface
 
@@ -40,8 +41,28 @@ ApplicationWindow {
         if (size > 0) {
             const wh = Qt.application.arguments[size + 1].split("x")
             win.width = Number(wh[0]); win.height = Number(wh[1])
+        } else {
+            // the size it was closed at (the unmaximized one, so un-maximizing goes back to it)
+            const w = Number(Theme.get("window.width", 0)), h = Number(Theme.get("window.height", 0))
+            if (w >= minimumWidth && h >= minimumHeight) { win.width = w; win.height = h }
+        }
+        normalW = win.width; normalH = win.height
+        if (size <= 0 && Theme.get("window.maximized", false)) win.showMaximized()
+        else win.show()
+    }
+    // the size of the window while it is neither maximized nor full screen: what is saved, and restored next time
+    property int normalW: 0
+    property int normalH: 0
+    // taken once the size has settled: maximizing may change the size a moment before the visibility says so
+    Timer {
+        id: keepNormal
+        interval: 250
+        onTriggered: if (win.visibility === Window.Windowed && win.width > 0 && win.height > 0) {
+            win.normalW = win.width; win.normalH = win.height
         }
     }
+    onWidthChanged: keepNormal.restart()
+    onHeightChanged: keepNormal.restart()
     onInUseChanged: Backend.setWindowInUse(inUse)
     Connections {
         target: sys
@@ -54,7 +75,15 @@ ApplicationWindow {
         function onToastRevChanged() { toast.show(Backend.toastText) }
         function onHasTrackChanged() { if (!Backend.hasTrack) Nav.npOpen = false }
     }
-    onClosing: Backend.flush()
+    onClosing: {
+        if (visibility === Window.Windowed) { normalW = width; normalH = height }
+        if (normalW > 0 && normalH > 0) {
+            Theme.set("window.width", normalW)
+            Theme.set("window.height", normalH)
+        }
+        Theme.set("window.maximized", visibility === Window.Maximized)
+        Backend.flush()
+    }
 
     // 0 = library, 1 = Now playing: everything that cross-fades between the two hangs off this one value.
     // As Flutter's: one linear clock over 420 ms (a reversal takes only the time already run); the cross-fades follow
