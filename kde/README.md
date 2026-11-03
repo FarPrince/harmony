@@ -44,7 +44,7 @@ src/core/     library (lofty tags, covers, scanning), lyrics and their matching,
               Last.fm (the API, the charts and the report's figures)
 src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts and the report)
 src/bridge.rs the Backend singleton and the list models QML sees
-qml/          Theme, Nav (pages, history, selection, the slow clock), the shell, pages, Now playing, panels
+qml/          Theme, Nav (pages, history, selection, the slow and frame clocks), the shell, pages, Now playing, panels
 shaders/      the rounded cover corners and the frosty background (compiled to .qsb at build time)
 packaging/    the RPM spec and the desktop entry
 scripts/      install.sh, build-rpm.sh, and gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md)
@@ -98,6 +98,11 @@ time of llvmpipe plus the render thread, in % of one core.
 | Paused in the library | ~0 | ~0 | 0 (no frames) |
 | Now playing, playing, another window focused | — | — | 1.2% (0.2 fps: a frame per lyric line) |
 | Minimized while playing | — | — | 0 |
+
+The Qt Quick column predates two changes: the seek wave now moves at the display's refresh rate (it was 24 fps), and
+the window keeps animating while it is on screen but not focused (only minimized or hidden does it stop drawing). Both
+raise the cost of the rows where the wave moves, and of the "another window focused" one; they have not been measured
+again.
 
 On a real GPU these costs are a fraction of what they are here, and their ratio may differ: llvmpipe is bound by
 filling pixels, which a GPU does cheaply. LOCAL-TEST.md has the numbers measured on a real GPU (a Radeon 780M): there

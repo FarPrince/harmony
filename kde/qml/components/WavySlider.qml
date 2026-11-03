@@ -13,7 +13,7 @@ Item {
     property real value: 0
     property real max: 1
     property bool playing: false
-    /// How far [value] moves per second while playing: the bar moves on in between reports on the clock's steps.
+    /// How far [value] moves per second while playing: the bar moves on in between reports, every frame.
     property real advance: 0
     property bool enabled_: true
     signal moved(real v)
@@ -30,20 +30,21 @@ Item {
     readonly property bool waving: playing && !dragging && enabled_
     readonly property bool travelling: waving && Window.window && Window.window.visible
 
-    // The clock moves the wave and, between position reports, the bar (by the time since the report, at most 2 s).
-    // Nothing here follows the clock unless the wave travels, so a paused bar never asks for a frame.
+    // The frame clock moves the wave and, between position reports, the bar (by the time since the report, at most
+    // 2 s), at the display's own rate. Nothing here follows it unless the wave travels, so a paused bar never asks for
+    // a frame.
     property real valueAt: 0
     property real since: 0
     property real phase: 0
-    onValueChanged: { valueAt = Nav.elapsed; since = 0 }
-    onTravellingChanged: { Nav.clockUsers += travelling ? 1 : -1; valueAt = Nav.elapsed; since = 0 }
-    Component.onDestruction: if (travelling) Nav.clockUsers -= 1
+    onValueChanged: { valueAt = Nav.waveElapsed; since = 0 }
+    onTravellingChanged: { Nav.waveUsers += travelling ? 1 : -1; valueAt = Nav.waveElapsed; since = 0 }
+    Component.onDestruction: if (travelling) Nav.waveUsers -= 1
     Connections {
         target: Nav
         enabled: s.travelling
-        function onElapsedChanged() {
-            s.phase = Nav.elapsed / 1000 * 26
-            s.since = Math.min(Math.max(0, Nav.elapsed - s.valueAt), 2000) / 1000
+        function onWaveElapsedChanged() {
+            s.phase = Nav.waveElapsed / 1000 * 26
+            s.since = Math.min(Math.max(0, Nav.waveElapsed - s.valueAt), 2000) / 1000
         }
     }
     readonly property real fraction: {

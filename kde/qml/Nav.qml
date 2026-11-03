@@ -182,7 +182,7 @@ QtObject {
     function fmDetails(artist, track, album) { fmDetailsRequested(artist, track || "", album || "") }
     function searchFor(q) { searchRequested(q) }
 
-    // ── the slow clock: one 24 fps timer for the travelling seek wave and the drifting background ──
+    // ── the slow clock: one 24 fps timer for the drifting background (it steps on every other tick) ──
     // It runs only while something uses it and the window is in use; [elapsed] stands still meanwhile, so nothing
     // jumps when the window comes back.
     property int clockUsers: 0
@@ -200,5 +200,15 @@ QtObject {
             nav._last = now
             nav.tick++
         }
+    }
+
+    // ── the frame clock: the travelling seek wave, one step per frame the display shows ──
+    // The same rules as the slow clock: it runs only while a wave travels and the window is in use, and [waveElapsed]
+    // stands still meanwhile.
+    property int waveUsers: 0
+    property real waveElapsed: 0
+    readonly property FrameAnimation waveClock: FrameAnimation {
+        running: nav.waveUsers > 0 && Backend.windowActive
+        onTriggered: nav.waveElapsed += Math.min(frameTime, .2) * 1000
     }
 }
