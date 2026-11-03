@@ -9,7 +9,8 @@ Item {
     id: pane
     property QtObject cs: Theme.np
     readonly property real rowExtent: 72
-    readonly property real anchorY: list.height / 3
+    /// Where the playing row's top sits, in the list: a third of the way down the pane, as the lyrics' current line.
+    readonly property real anchorY: height / 3 - list.y
     readonly property bool slim: width < 440
 
     QueueList { id: q }
@@ -75,12 +76,13 @@ Item {
         height: parent.height - y
         visible: q.count > 0
         clip: true
-        // the edges fade out over 22% of the pane's height, as the lyrics'
+        // the edges fade out over 22% of the pane's height, measured from the pane's edges (not the list's, which starts
+        // under the header), so over the same part of the screen as the lyrics
         layer.enabled: visible
-        layer.effect: EdgeFade { edge: pane.height * .22 }
+        layer.effect: EdgeFade { edge: pane.height * .22; above: list.y }
         model: q
         topMargin: pane.anchorY - 2
-        bottomMargin: pane.height - pane.anchorY
+        bottomMargin: list.height - pane.anchorY
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 300
         // outside the layer, so the fade leaves it alone (in a box over the list: it places itself at the top of its parent)
