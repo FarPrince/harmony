@@ -23,6 +23,10 @@ ApplicationWindow {
     /// 1 while the navigation bar replaces the rail (the rail slides out, the bar rises in)
     property real barT: navMode.value === "bar" ? 1 : 0
     Behavior on barT { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+    /// 0 while Now playing hides the navigation bar. It springs with the play bar's own height (the same curve,
+    /// started in the same change), so the bar's top edge, which sits on the navigation bar, moves one way only.
+    property real navShown: Nav.npOpen ? 0 : 1
+    Behavior on navShown { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
     readonly property bool np: Nav.npOpen && Backend.hasTrack
     readonly property bool inUse: active && visibility !== Window.Minimized
 
@@ -305,7 +309,7 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         meta: sidebar.meta
-        reveal: win.barT * (1 - win.sideT)
+        reveal: win.barT * win.navShown
     }
 
     // the cover, title and artists gliding between the play bar and Now playing, over both

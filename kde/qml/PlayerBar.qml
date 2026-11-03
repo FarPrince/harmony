@@ -22,7 +22,14 @@ Item {
     signal openAudioInfo(var item)
     signal openAudioPanel(var item)
     signal openLyricsPanel(var item)
-    height: (mini ? 72 : stacked ? (integrated ? 148 : 160) : 108) + 12
+    // stacked: one inset all round — above the top row, beside it, between it and the controls, and below them
+    readonly property real pad: 12
+    readonly property real rowH: 48
+    /// the dock's height in this form. Everything inside is laid out from this (never from the animated height),
+    /// measured from the bottom edge the bar is anchored by, so when the form changes each part springs once,
+    /// straight to its place, while the dock grows or shrinks around it.
+    readonly property real dockH: mini ? 72 : stacked ? pad + rowH + pad + controls.height + pad : 108
+    height: dockH + 12
     Behavior on height { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
 
     component Spring: NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
@@ -47,12 +54,10 @@ Item {
         height: parent.height - 12
         radius: bar.mini ? Theme.xlPlus : Theme.xl
         color: Theme.alpha(bar.cs.surfaceContainerHigh, 1 - bar.blend)
-        // stacked: a top row (the title, or nothing while Now playing shows it, then the tools at its end) above the
-        // controls, the two centered together
-        readonly property real topH: bar.integrated ? 48 : 64
-        readonly property real topY: (height - topH - controls.height) / 2
+        // stacked: a top row (the track, or nothing while Now playing shows it, then the tools at its end) [pad] in
+        // from the top and the sides, above the controls
         /// the room the tools have: beside the centered controls in a row, or what the track leaves them on top
-        readonly property real toolsRoom: bar.stacked ? (bar.integrated ? width - 32 : width - 32 - 180)
+        readonly property real toolsRoom: bar.stacked ? (bar.integrated ? width - 2 * bar.pad : width - 2 * bar.pad - 180)
                                                        : (width - controls.width) / 2 - 24
 
         // cover, title, artists • album: opens Now playing
@@ -60,17 +65,18 @@ Item {
             id: info
             visible: opacity > 0
             opacity: (bar.stacked && bar.integrated) ? 0 : 1 - bar.blend
-            x: bar.mini ? 12 : 16
-            y: bar.stacked ? dock.topY : 0
+            x: bar.mini || bar.stacked ? bar.pad : 16
+            /// its top's distance from the dock's bottom edge, and its height: both fixed for a form
+            property real fromBottom: bar.stacked ? bar.dockH - bar.pad : bar.dockH
+            y: dock.height - fromBottom
             width: bar.mini ? miniCtl.x - 12 - 8
-                 : bar.stacked ? dock.width - 32 - tools.width - 12
+                 : bar.stacked ? dock.width - 2 * bar.pad - tools.width - 12
                  : Math.min(360, (dock.width - controls.width) / 2 - 24)
-            height: bar.stacked ? dock.topH : dock.height
-            readonly property real cover: bar.mini ? 48 : 64
-            Behavior on x { enabled: lm.active; Spring {} }
-            Behavior on y { enabled: lm.active; Spring {} }
-            Behavior on width { enabled: lm.active; Spring {} }
-            Behavior on height { enabled: lm.active; Spring {} }
+            height: bar.stacked ? bar.rowH : bar.dockH
+            readonly property real cover: bar.mini || bar.stacked ? 48 : 64
+            Behavior on x { Spring {} }
+            Behavior on fromBottom { Spring {} }
+            Behavior on height { Spring {} }
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
@@ -133,12 +139,12 @@ Item {
             id: controls
             width: bar.stacked || bar.mini ? Math.min(560, dock.width - 32) : Math.max(320, Math.min(560, dock.width * .44))
             x: (dock.width - width) / 2
-            y: bar.stacked ? dock.topY + dock.topH : bar.mini ? dock.height : (dock.height - height) / 2 + 4
+            property real fromBottom: bar.stacked ? bar.pad + height : bar.mini ? 0 : bar.dockH - ((bar.dockH - height) / 2 + 4)
+            y: dock.height - fromBottom
             opacity: bar.mini ? 0 : 1
             visible: opacity > 0
             spacing: 0
-            Behavior on x { enabled: lm.active; Spring {} }
-            Behavior on y { enabled: lm.active; Spring {} }
+            Behavior on fromBottom { Spring {} }
             Behavior on width { enabled: lm.active; Spring {} }
             Behavior on opacity { NumberAnimation { duration: Theme.effects } }
             Row {
@@ -224,25 +230,28 @@ Item {
         // the panels and the volume
         Rectangle {
             id: tools
-            readonly property real fullW: 4 * 40 + 124 + 6 + 12
-            readonly property real shortW: 4 * 40 + 72 + 6 + 12
+            readonly property real fullW: 4 * 40 + 124 + 4 + 16
+            readonly property real shortW: 4 * 40 + 72 + 4 + 16
             /// 0: as they are; 1: a shorter volume slider; 2: the panel buttons folded into ⋮ as well
             readonly property int fold: dock.toolsRoom >= fullW ? 0 : dock.toolsRoom >= shortW ? 1 : 2
-            x: dock.width - 16 - width
-            y: bar.stacked ? dock.topY + (dock.topH - height) / 2 : (dock.height - height) / 2
+            property real inset: bar.stacked ? bar.pad : 16
+            Behavior on inset { Spring {} }
+            x: dock.width - inset - width
+            property real fromBottom: bar.stacked ? bar.dockH - bar.pad : bar.dockH - (bar.dockH - height) / 2
+            y: dock.height - fromBottom
             radius: height / 2
             color: Theme.alpha(bar.cs.fgSurface, 0.07)
-            width: toolsRow.implicitWidth + 12
-            height: 44
+            width: toolsRow.implicitWidth + 8
+            height: bar.rowH
             opacity: bar.mini ? 0 : 1
             visible: opacity > 0
-            Behavior on y { enabled: lm.active; Spring {} }
+            Behavior on fromBottom { Spring {} }
             Behavior on opacity { NumberAnimation { duration: Theme.effects } }
             clip: true
             Row {
                 id: toolsRow
-                x: 6
-                y: 2
+                x: 4
+                y: 4
                 Folding { shown: tools.fold < 2; IconButton { cs: bar.cs; icon: Icons.graphicEq; tip: "Audio info"; onClicked: bar.openAudioInfo(dock) } }
                 Folding { shown: tools.fold < 2; IconButton { cs: bar.cs; icon: Icons.tune; tip: "Control panel"; onClicked: bar.openAudioPanel(dock) } }
                 Folding { shown: tools.fold < 2; IconButton { cs: bar.cs; icon: Icons.textFields; tip: "Lyrics settings"; onClicked: bar.openLyricsPanel(dock) } }
@@ -265,7 +274,7 @@ Item {
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => Backend.setVolumeTo(v)
                 }
-                Item { width: 6; height: 1 }
+                Item { width: 12; height: 1 } // the slider's end clear of the pill's round one
             }
         }
     }
