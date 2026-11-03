@@ -24,6 +24,9 @@ scripts/, kde/scripts/  icon and test-music generators, install, RPM build, GPU 
 - `kde/src/core` and `kde/src/app*` do not depend on Qt. To test or lint them where Qt is missing, put them in a
   scratch crate (`lib.rs` with `pub mod core; pub mod app;`, the dependencies from `kde/Cargo.toml` minus cxx*) and
   run `cargo test` / `cargo clippy --all-targets`. Linking the tests needs libmpv.
+- For editor support (qmlls), create an untracked `kde/.qmlls.ini` with `[General]`,
+  `buildDir="<your checkout>/kde/target/cxxqt/qml_modules"` and `no-cmake-calls=true`; it is ignored because the path
+  is absolute.
 - QML has no tests. Check UI changes by running the app (`--size WxH` sets the window size) or, for a single
   component, by rendering it under Xvfb with Mesa (the software scene graph backend cannot run shaders).
 - After editing a shader, recompile it with Qt's `qsb` exactly as `kde/build.rs` does (including `--qsbversion 64`,

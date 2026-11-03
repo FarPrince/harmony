@@ -1,1 +1,3 @@
 target/
+# qmlls settings hold an absolute path to this checkout: make your own (see CLAUDE.md)
+.qmlls.ini
