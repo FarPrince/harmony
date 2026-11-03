@@ -38,9 +38,10 @@ Item {
         anchors.fill: parent
         visible: Backend.hasLyrics && Backend.lyricsLines.length > 0
         clip: true
-        // the edges fade out over 22% of the pane's height, as the queue's
+        // the edges fade out between the same lines as the queue's: clear over its header's height, then over 22% of
+        // the pane's height
         layer.enabled: visible
-        layer.effect: EdgeFade { edge: pane.height * .22 }
+        layer.effect: EdgeFade { edge: pane.height * .22; band: Theme.npPaneHeader }
         contentWidth: width
         contentHeight: col.height
         boundsBehavior: Flickable.StopAtBounds
@@ -53,7 +54,8 @@ Item {
         Column {
             id: col
             width: flick.width
-            topPadding: pane.synced ? pane.anchorY - 8 : 8
+            // unsynced lyrics start below the clear band at the top (see EdgeFade)
+            topPadding: pane.synced ? pane.anchorY - 8 : Theme.npPaneHeader + 8
             bottomPadding: pane.synced ? pane.height - pane.anchorY : 8
             Repeater {
                 id: lines

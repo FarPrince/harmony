@@ -47,7 +47,7 @@ Item {
     Item {
         id: header
         width: parent.width
-        height: q.count > 0 ? 48 : 0
+        height: q.count > 0 ? Theme.npPaneHeader : 0
         visible: q.count > 0
         Text {
             x: 12
@@ -76,10 +76,10 @@ Item {
         height: parent.height - y
         visible: q.count > 0
         clip: true
-        // the edges fade out to the same lines as the lyrics' (22% of the pane's height from its edges); the top fade
-        // starts from nothing at the header, so a row going under it has no straight edge
+        // the edges fade out between the same lines as the lyrics' (the top fade starts from nothing at the header, so
+        // a row going under it has no straight edge)
         layer.enabled: visible
-        layer.effect: EdgeFade { edge: pane.height * .22; above: list.y }
+        layer.effect: EdgeFade { edge: pane.height * .22; band: Theme.npPaneHeader; above: list.y }
         model: q
         topMargin: pane.anchorY - 2
         bottomMargin: list.height - pane.anchorY

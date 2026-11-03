@@ -35,6 +35,8 @@ QtObject {
     readonly property bool largeUp: windowWidth >= 1200
     /// The window's side margins: 16 on a compact window, 24 from medium up.
     readonly property real margin: compact ? 16 : 24
+    /// The queue's header (its track count and Clear queue); the lyrics keep the same band clear, so both fade alike.
+    readonly property real npPaneHeader: 48
 
     // ── shapes (dp) ──
     readonly property real xs: 4

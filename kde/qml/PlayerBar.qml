@@ -77,8 +77,20 @@ Item {
             Behavior on fromBottom { Spring {} }
             Behavior on height { Spring {} }
             Row {
+                id: infoRow
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
+                // a new track's cover and details fade in and rise, as Now playing's do
+                transform: Translate { id: infoRise }
+                Connections {
+                    target: Backend
+                    function onCurPathChanged() { if (Backend.windowActive && Backend.hasTrack) infoArrive.restart() }
+                }
+                ParallelAnimation {
+                    id: infoArrive
+                    NumberAnimation { target: infoRow; property: "opacity"; from: 0; to: 1; duration: Theme.spatial; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: infoRise; property: "y"; from: 8; to: 0; duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
+                }
                 CoverArt {
                     cs: bar.cs; track: Backend.curIndex; size: info.cover; radius: bar.mini ? Theme.md : Theme.lg
                     opacity: Nav.flying ? 0 : 1

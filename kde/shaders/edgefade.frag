@@ -1,8 +1,7 @@
 #version 440
-// A scrolling view's top and bottom edges fading out, per pixel: eased (smoothstep) over [edge] pixels at each end.
-// A view [above] pixels below its pane's top (under a header) still reaches full opacity [edge] pixels below the pane's
-// top, as one that fills the pane does, but its top fade starts from nothing at its own top edge, so a row cut off
-// there shows no straight edge.
+// A scrolling view's top and bottom edges fading out, per pixel, eased (smoothstep). Measured in its pane, which the
+// view may start [above] pixels below the top of: nothing shows above [band], the top fade runs from [band] to [edge],
+// and the bottom one over the last [edge] pixels. Panes that share [band] and [edge] fade between the same lines.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -10,12 +9,13 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     float h;
     float edge;
+    float band;
     float above;
 };
 layout(binding = 1) uniform sampler2D source;
 
 void main() {
-    float y = qt_TexCoord0.y * h;
-    float a = clamp(min(y / max(edge - above, 1.0), (h - y) / max(edge, 1.0)), 0.0, 1.0);
+    float y = qt_TexCoord0.y * h + above; // in the pane
+    float a = clamp(min((y - band) / max(edge - band, 1.0), (h + above - y) / max(edge, 1.0)), 0.0, 1.0);
     fragColor = texture(source, qt_TexCoord0) * (a * a * (3.0 - 2.0 * a) * qt_Opacity);
 }
