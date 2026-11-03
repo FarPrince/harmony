@@ -9,7 +9,7 @@ fn main() {
             .unwrap_or("qsb")
             .into()
     });
-    for shader in ["rounded", "frosty"] {
+    for shader in ["rounded", "frosty", "edgefade"] {
         let (src, out) = (
             format!("shaders/{shader}.frag"),
             format!("shaders/{shader}.frag.qsb"),

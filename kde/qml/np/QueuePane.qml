@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Harmony
 
-// The queue: the playing row's top sits where the lyrics keep the current line, a third of the way down; rows fade
-// toward the edges; drag a row by its handle to move it. Clear queue sits in a header row above the list. A removed
+// The queue: the playing row's top sits where the lyrics keep the current line, a third of the way down; the list's
+// edges fade out; drag a row by its handle to move it. Clear queue sits in a header row above the list. A removed
 // row folds away before it goes, so the ones below glide up. On a narrow pane the row numbers step aside.
 Item {
     id: pane
@@ -26,14 +26,6 @@ Item {
         function onQueuePosChanged() { pane.scrollTo(false) }
     }
 
-    function fade(y) {
-        const h = list.height
-        const f = h * .22
-        let a = 1
-        if (y < f) a = Math.max(0, y / f)
-        else if (y > h - f) a = Math.max(0, (h - y) / f)
-        return a * a * (3 - 2 * a)
-    }
     function scrollTo(jump) {
         const i = Backend.queuePos
         if (i < 0) return
@@ -83,12 +75,16 @@ Item {
         height: parent.height - y
         visible: q.count > 0
         clip: true
+        // the edges fade out over 22% of the pane's height, as the lyrics'
+        layer.enabled: visible
+        layer.effect: EdgeFade { edge: pane.height * .22 }
         model: q
         topMargin: pane.anchorY - 2
         bottomMargin: pane.height - pane.anchorY
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 300
-        ScrollBar.vertical: ScrollBar { width: 6; policy: list.moving || wheel.active ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        // outside the layer, so the fade leaves it alone (in a box over the list: it places itself at the top of its parent)
+        ScrollBar.vertical: ScrollBar { parent: barBox; width: 6; policy: list.moving || wheel.active ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         NumberAnimation { id: scroller; target: list; property: "contentY"; duration: 450; easing.type: Easing.OutCubic }
         readonly property real numWidth: numMetrics.width + 1
         TextMetrics { id: numMetrics; font.pixelSize: 12; text: String(q.count) }
@@ -106,7 +102,7 @@ Item {
             width: list.width
             height: pane.rowExtent * (1 - gone)
             z: handle.drag.active ? 10 : 0
-            opacity: (handle.drag.active ? 1 : pane.fade(y - list.contentY + height / 2)) * (1 - gone)
+            opacity: 1 - gone
             clip: gone > 0
             property real gone: 0
             NumberAnimation {
@@ -183,4 +179,5 @@ Item {
             }
         }
     }
+    Item { id: barBox; y: list.y; width: list.width; height: list.height }
 }

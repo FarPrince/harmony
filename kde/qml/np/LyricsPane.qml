@@ -4,7 +4,7 @@ import Harmony
 
 // Synced lyrics. Every line is laid out once, at the large size, and the others are scaled down (never re-flowed),
 // so a line keeps its wrapping while it grows or shrinks. The current line's text sits a third of the way down; the
-// view glides there with the same duration and curve as the scaling. Lines fade toward the top and bottom edges.
+// view glides there with the same duration and curve as the scaling. The top and bottom edges fade out.
 Item {
     id: pane
     property QtObject cs: Theme.np
@@ -31,14 +31,6 @@ Item {
         title: "No lyrics found for this track."
     }
 
-    function fade(y) {
-        // eased (smoothstep) over 22% of the height at each edge
-        const f = pane.height * .22
-        let a = 1
-        if (y < f) a = Math.max(0, y / f)
-        else if (y > pane.height - f) a = Math.max(0, (pane.height - y) / f)
-        return a * a * (3 - 2 * a)
-    }
 
     Flickable {
         id: flick
@@ -46,11 +38,15 @@ Item {
         anchors.fill: parent
         visible: Backend.hasLyrics && Backend.lyricsLines.length > 0
         clip: true
+        // the edges fade out over 22% of the pane's height, as the queue's
+        layer.enabled: visible
+        layer.effect: EdgeFade { edge: pane.height * .22 }
         contentWidth: width
         contentHeight: col.height
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
-        ScrollBar.vertical: ScrollBar { width: 6; policy: flick.moving || wheel.active ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        // outside the layer, so the fade leaves it alone
+        ScrollBar.vertical: ScrollBar { parent: pane; width: 6; policy: flick.moving || wheel.active ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         onMovementStarted: pane.userUntil = Date.now() + 3000
         onMovementEnded: pane.userUntil = Date.now() + 3000
 
@@ -72,7 +68,6 @@ Item {
                     readonly property real naturalH: text.implicitHeight
                     width: col.width
                     height: naturalH * sc + 16
-                    opacity: pane.fade(y + col.y - flick.contentY + height / 2)
                     Text {
                         id: text
                         y: 8
