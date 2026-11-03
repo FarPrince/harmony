@@ -49,7 +49,7 @@ Item {
                         radius: 16
                         opacity: it.sel ? 1 : 0
                         color: nb.cs.secondaryContainer
-                        Behavior on width { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.fastOvershoot } }
+                        Behavior on width { Spring { fast: true } }
                         Behavior on opacity { NumberAnimation { duration: Theme.fastEffects } }
                     }
                     Rectangle { // the state layer, in the indicator's shape

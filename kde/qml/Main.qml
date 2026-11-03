@@ -18,15 +18,14 @@ ApplicationWindow {
     // Material 3 window size classes: a navigation bar on a compact window, a collapsed rail on a medium one, the rail
     // the user chose (open or collapsed) from expanded up
     Binding { target: Theme; property: "windowWidth"; value: win.width }
-    Binding { target: Theme; property: "windowHeight"; value: win.height }
     LayoutMotion { id: navMode; source: Theme.compact ? "bar" : Theme.medium ? "rail" : "open" }
     /// 1 while the navigation bar replaces the rail (the rail slides out, the bar rises in)
     property real barT: navMode.value === "bar" ? 1 : 0
-    Behavior on barT { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+    Behavior on barT { Spring {} }
     /// 0 while Now playing hides the navigation bar. It springs with the play bar's own height (the same curve,
     /// started in the same change), so the bar's top edge, which sits on the navigation bar, moves one way only.
     property real navShown: Nav.npOpen ? 0 : 1
-    Behavior on navShown { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+    Behavior on navShown { Spring {} }
     readonly property bool np: Nav.npOpen && Backend.hasTrack
     readonly property bool inUse: active && visibility !== Window.Minimized
 

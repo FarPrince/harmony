@@ -28,8 +28,6 @@ Item {
     readonly property real gap: large ? 40 : 24
     readonly property real topY: two ? 56 : 72
 
-    component Spring: NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
-
     Item {
         id: stage
         width: np.width

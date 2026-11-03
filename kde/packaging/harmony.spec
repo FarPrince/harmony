@@ -2,7 +2,7 @@
 # The release binary is built before rpmbuild runs (cargo build --release); this spec only installs it. It replaces the
 # Flutter build of the same name: an upgrade from 1.x removes that one, and the library data in ~/.local/share/harmony
 # is shared, so it is kept as it is.
-%{!?harmony_version:%global harmony_version 2.0.1}
+%{!?harmony_version:%global harmony_version 2.1.0}
 
 # a prebuilt binary: no source to build debuginfo from
 %global debug_package %{nil}
@@ -47,6 +47,13 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Tue Nov 03 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.1.0-1
+- Adaptive layout on Material 3 window size classes, down to 360 px wide: a navigation bar on compact windows,
+  a collapsed rail on medium ones
+- Now playing shows Cover | Lyrics | Queue tabs below 840 px; the play bar becomes stacked or a mini player
+- Play bar tools fold into an overflow menu instead of scaling down; Charts periods overflow into a menu
+- Layout changes animate with springs and fade-throughs
+
 * Mon Nov 02 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.0.1-1
 - With the system theme on a dark desktop, Harmony starts dark instead of white fading to dark
 

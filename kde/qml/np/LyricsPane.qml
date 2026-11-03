@@ -128,7 +128,7 @@ Item {
     }
     function follow(len) {
         if (Date.now() < userUntil) { backTimer.restart(); return }
-        const to = target()
+        const to = pane.target()
         glide.stop()
         if (!animate) { flick.contentY = to; return }
         glide.duration = len || 320
@@ -136,9 +136,9 @@ Item {
         glide.start()
     }
     Timer { id: backTimer; interval: 3100; onTriggered: pane.follow(650) }
-    onActiveChanged: Qt.callLater(follow)
-    onHeightChanged: Qt.callLater(() => { flick.contentY = target() })
-    onWidthChanged: Qt.callLater(() => { flick.contentY = target() }) // lines wrap anew, so their heights change
+    onActiveChanged: Qt.callLater(pane.follow)
+    onHeightChanged: Qt.callLater(() => { flick.contentY = pane.target() })
+    onWidthChanged: Qt.callLater(() => { flick.contentY = pane.target() }) // lines wrap anew, so their heights change
     Connections {
         target: Backend
         function onLyricsLinesChanged() {
@@ -146,5 +146,5 @@ Item {
             if (pane.animate) appear.restart() // new lyrics fade in over 300 ms, as Flutter's
         }
     }
-    Component.onCompleted: Qt.callLater(() => { flick.contentY = target() })
+    Component.onCompleted: Qt.callLater(() => { flick.contentY = pane.target() })
 }

@@ -30,9 +30,8 @@ Item {
     /// straight to its place, while the dock grows or shrinks around it.
     readonly property real dockH: mini ? 72 : stacked ? pad + rowH + pad + controls.height + pad : 108
     height: dockH + 12
-    Behavior on height { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+    Behavior on height { Spring {} }
 
-    component Spring: NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot }
     // a tool that folds into the ⋮ menu: its width and opacity go to nothing
     component Folding: Item {
         id: fo
@@ -42,7 +41,7 @@ Item {
         height: 40
         opacity: shown ? 1 : 0
         visible: width > 0.5
-        Behavior on width { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+        Behavior on width { Spring { fast: true } }
         Behavior on opacity { NumberAnimation { duration: Theme.fastEffects } }
         Item { id: holder; width: 40; height: 40; x: (fo.width - 40) / 2 }
     }
@@ -137,7 +136,7 @@ Item {
         // transport and seek row, exactly centered in the window
         Column {
             id: controls
-            width: bar.stacked || bar.mini ? Math.min(560, dock.width - 32) : Math.max(320, Math.min(560, dock.width * .44))
+            width: bar.stacked || bar.mini ? Math.min(560, dock.width - 2 * bar.pad) : Math.max(320, Math.min(560, dock.width * .44))
             x: (dock.width - width) / 2
             property real fromBottom: bar.stacked ? bar.pad + height : bar.mini ? 0 : bar.dockH - ((bar.dockH - height) / 2 + 4)
             y: dock.height - fromBottom
@@ -230,8 +229,10 @@ Item {
         // the panels and the volume
         Rectangle {
             id: tools
-            readonly property real fullW: 4 * 40 + 124 + 4 + 16
-            readonly property real shortW: 4 * 40 + 72 + 4 + 16
+            /// the pill around its buttons and slider: the row's 4 px inset each side, 12 px past the slider's end
+            readonly property real chrome: 2 * 4 + 12
+            readonly property real fullW: 4 * 40 + 124 + chrome
+            readonly property real shortW: 4 * 40 + 72 + chrome
             /// 0: as they are; 1: a shorter volume slider; 2: the panel buttons folded into ⋮ as well
             readonly property int fold: dock.toolsRoom >= fullW ? 0 : dock.toolsRoom >= shortW ? 1 : 2
             property real inset: bar.stacked ? bar.pad : 16
@@ -269,12 +270,12 @@ Item {
                 MSlider {
                     cs: bar.cs
                     width: tools.fold === 0 ? 124 : 72
-                    Behavior on width { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+                    Behavior on width { Spring { fast: true } }
                     anchors.verticalCenter: parent.verticalCenter
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => Backend.setVolumeTo(v)
                 }
-                Item { width: 12; height: 1 } // the slider's end clear of the pill's round one
+                Item { width: tools.chrome - 2 * 4; height: 1 } // the slider's end clear of the pill's round one
             }
         }
     }

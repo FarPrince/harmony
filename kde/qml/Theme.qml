@@ -23,9 +23,8 @@ QtObject {
     }
     function set(k, v) { theme.backend.writeCfg(k, JSON.stringify(v === undefined ? null : v)) }
 
-    // ── window size classes (Material 3 adaptive layout); the window sets the size ──
+    // ── window size classes (Material 3 adaptive layout); the window sets its width ──
     property real windowWidth: 1280
-    property real windowHeight: 820
     /// compact < 600 ≤ medium < 840 ≤ expanded < 1200 ≤ large < 1600 ≤ xl
     readonly property string widthClass: windowWidth < 600 ? "compact" : windowWidth < 840 ? "medium"
                                          : windowWidth < 1200 ? "expanded" : windowWidth < 1600 ? "large" : "xl"
@@ -34,8 +33,6 @@ QtObject {
     /// Two panes side by side (list and detail, Now playing's cover and its lyrics or queue) from expanded up.
     readonly property bool twoPane: windowWidth >= 840
     readonly property bool largeUp: windowWidth >= 1200
-    readonly property string heightClass: windowHeight < 480 ? "compact" : windowHeight < 900 ? "medium" : "expanded"
-    readonly property bool shortHeight: windowHeight < 560
     /// The window's side margins: 16 on a compact window, 24 from medium up.
     readonly property real margin: compact ? 16 : 24
 
