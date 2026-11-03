@@ -76,8 +76,8 @@ Item {
         height: parent.height - y
         visible: q.count > 0
         clip: true
-        // the edges fade out over 22% of the pane's height, measured from the pane's edges (not the list's, which starts
-        // under the header), so over the same part of the screen as the lyrics
+        // the edges fade out to the same lines as the lyrics' (22% of the pane's height from its edges); the top fade
+        // starts from nothing at the header, so a row going under it has no straight edge
         layer.enabled: visible
         layer.effect: EdgeFade { edge: pane.height * .22; above: list.y }
         model: q
