@@ -13,7 +13,7 @@ settings and Last.fm sign-in. The Flutter code is in the history, up to the `v1.
 **RPM (Fedora, x86_64)**: download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it, or upgrade a 1.x install with it:
 
 ```bash
-sudo dnf install ./harmony-2.1.0-1.fc44.x86_64.rpm
+sudo dnf install ./harmony-2.2.0-1.fc44.x86_64.rpm
 ```
 
 It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 44 and tied to its Qt version; other Fedora releases need a rebuild (see [Packaging](#packaging)). It installs a `harmony` command, a menu entry and the icon.

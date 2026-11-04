@@ -1,6 +1,6 @@
 [package]
 name = "harmony-kde"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 description = "Harmony's UI on Qt Quick, with a Rust core"
 
