@@ -29,3 +29,8 @@ cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
 
 [profile.release]
 lto = "thin"
+
+# Qt's AOT-compiled QML pulls in private Qt symbols (Requires: Qt_X.Y_PRIVATE_API), which blocks every Qt minor upgrade.
+# This copy of qt-build-utils 0.10.0 only passes --only-bytecode to qmlcachegen; drop it if cxx-qt-build gains that option.
+[patch.crates-io]
+qt-build-utils = { path = "vendor/qt-build-utils" }
