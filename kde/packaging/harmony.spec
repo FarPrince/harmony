@@ -47,6 +47,9 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sun Dec 13 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.2.1-1
+- Build QML as bytecode only: the binary no longer requires libQt6Qml.so.6(Qt_X.Y_PRIVATE_API), so Qt minor upgrades are no longer blocked by this package
+
 * Tue Nov 03 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.1.0-1
 - Adaptive layout on Material 3 window size classes, down to 360 px wide: a navigation bar on compact windows,
   a collapsed rail on medium ones
