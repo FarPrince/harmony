@@ -31,6 +31,8 @@ pub struct QmlCacheProducts {
 /// A wrapper around the [qmlcachegen](https://www.qt.io/blog/qml-type-registration-in-qt-5.15) tool
 pub struct QtToolQmlCacheGen {
     executable: PathBuf,
+    /// Whether this qmlcachegen knows `--no-aot-validation` (Qt 6.12 and later).
+    has_no_aot_validation: bool,
 }
 
 impl QtToolQmlCacheGen {
@@ -43,15 +45,32 @@ impl QtToolQmlCacheGen {
         // Ensure that the executable works
         utils::check_executable_help(&executable).unwrap();
 
-        Self { executable }
+        // Probed once here, not per file: Qt 6.12 emits a signature check that calls a private Qt symbol even
+        // without AOT code, and older releases do not know the switch that removes it.
+        let has_no_aot_validation = Command::new(&executable)
+            .arg("--help")
+            .env_clear()
+            .output()
+            .is_ok_and(|h| String::from_utf8_lossy(&h.stdout).contains("--no-aot-validation"));
+
+        Self { executable, has_no_aot_validation }
     }
 
-    /// Qt 6.12 emits a signature check that calls a private Qt symbol even without AOT code. Older
-    /// releases do not know the switch, so it is only passed where the help text lists it.
-    fn no_validation_arg(&self) -> Option<String> {
-        let help = Command::new(&self.executable).arg("--help").env_clear().output();
-        help.is_ok_and(|h| String::from_utf8_lossy(&h.stdout).contains("--no-aot-validation"))
-            .then(|| "--no-aot-validation".to_owned())
+    /// Arguments shared by the per-file and loader runs. Bytecode only: AOT-compiled QML references private Qt
+    /// symbols, which makes the binary require Qt_X.Y_PRIVATE_API and breaks it (and blocks the dnf upgrade) on
+    /// every Qt minor release.
+    fn base_args(&self, qmldir_path: &Path, qmldir_qrc_path: &Path) -> Vec<String> {
+        let mut args = vec![
+            "--only-bytecode".to_owned(),
+            "-i".to_owned(),
+            qmldir_path.to_string_lossy().into_owned(),
+            "--resource".to_owned(),
+            qmldir_qrc_path.to_string_lossy().into_owned(),
+        ];
+        if self.has_no_aot_validation {
+            args.push("--no-aot-validation".to_owned());
+        }
+        args
     }
 
     /// Run qmlcachegen for a given qml file
@@ -67,16 +86,7 @@ impl QtToolQmlCacheGen {
         std::fs::create_dir_all(&qmlcachegen_dir)
             .expect("Could not create qmlcachegen directory for QML module");
 
-        // Bytecode only: AOT-compiled QML references private Qt symbols, which makes the binary require
-        // Qt_X.Y_PRIVATE_API and breaks it (and blocks the dnf upgrade) on every Qt minor release.
-        let mut common_args = vec![
-            "--only-bytecode".to_owned(),
-            "-i".to_owned(),
-            common_args.qmldir_path.to_string_lossy().into_owned(),
-            "--resource".to_owned(),
-            common_args.qmldir_qrc_path.to_string_lossy().into_owned(),
-        ];
-        common_args.extend(self.no_validation_arg());
+        let common_args = self.base_args(&common_args.qmldir_path, &common_args.qmldir_qrc_path);
 
         let qml_cache_path = qmlcachegen_dir.join(format!(
             "{}.cpp",
@@ -136,16 +146,7 @@ impl QtToolQmlCacheGen {
         std::fs::create_dir_all(&qmlcachegen_dir)
             .expect("Could not create qmlcachegen directory for QML module");
 
-        // Bytecode only: AOT-compiled QML references private Qt symbols, which makes the binary require
-        // Qt_X.Y_PRIVATE_API and breaks it (and blocks the dnf upgrade) on every Qt minor release.
-        let mut common_args = vec![
-            "--only-bytecode".to_owned(),
-            "-i".to_owned(),
-            common_args.qmldir_path.to_string_lossy().into_owned(),
-            "--resource".to_owned(),
-            common_args.qmldir_qrc_path.to_string_lossy().into_owned(),
-        ];
-        common_args.extend(self.no_validation_arg());
+        let common_args = self.base_args(&common_args.qmldir_path, &common_args.qmldir_qrc_path);
 
         let qmlcachegen_loader = qmlcachegen_dir.join("qmlcache_loader.cpp");
         let specific_args = vec![
