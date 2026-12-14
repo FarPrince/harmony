@@ -88,12 +88,14 @@ pub fn pick_picture(search: &Value, artist: &str) -> Option<String> {
     let url = ["picture_xl", "picture_big", "picture_medium"]
         .iter()
         .find_map(|k| a.get(*k).and_then(Value::as_str))?;
-    (!url.is_empty() && !url.contains("/images/artist//")).then(|| url.to_string())
+    // only http(s): the URL comes from a remote reply and goes to curl, which also speaks file:// and ftp://
+    ((url.starts_with("https://") || url.starts_with("http://")) && !url.contains("/images/artist//")).then(|| url.to_string())
 }
 
 fn get(url: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, String> {
     let mut c = Command::new("curl");
     c.args(["-sfL", "--connect-timeout", "8", "--max-time", "15", "--max-filesize", "8388608"])
+        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
         .args(["-A", concat!("harmony/", env!("CARGO_PKG_VERSION"))]);
     if !query.is_empty() {
         c.arg("-G");
@@ -101,7 +103,7 @@ fn get(url: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, String> {
             c.arg("--data-urlencode").arg(format!("{k}={v}"));
         }
     }
-    let out = c.arg(url).output().map_err(|e| e.to_string())?;
+    let out = c.arg("--url").arg(url).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(format!("curl {} for {url}", out.status));
     }
