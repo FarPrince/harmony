@@ -230,7 +230,7 @@ pub struct YearInMusic {
 
 pub fn parse_year(year: i64, reply: &Value) -> Option<YearInMusic> {
     let d = &reply["payload"]["data"];
-    if !d.is_object() {
+    if d.as_object().map_or(true, |m| m.is_empty()) {
         return None;
     }
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -346,5 +346,6 @@ mod tests {
         assert_eq!((y.listens, y.new_artists, y.weekday.as_str(), y.top_artists[0].1), (19919, 227, "Thursday", 1569));
         assert_eq!((y.top_albums[0].0.as_str(), y.top_genres[0].0.as_str()), ("Cell", "electronic"));
         assert!(parse_year(2025, &json!({"payload": {}})).is_none());
+        assert!(parse_year(2025, &json!({"payload": {"data": {}, "year": 2025}})).is_none());
     }
 }

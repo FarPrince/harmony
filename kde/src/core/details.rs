@@ -127,24 +127,32 @@ pub fn album_details(artist: &str, album: &str) -> Value {
     })
 }
 
-/// The entries of the lists popularity sends for an artist: its top recordings ("recording_name") or top release groups
-/// ("release_group_name").
+/// The entries of the lists popularity sends for an artist, the first 50: its top recordings (named by
+/// "recording_name") or top release groups (named by "release_group", an object, and made by "artist", another).
 pub fn popular_items(reply: &Value, name_key: &str) -> Vec<Value> {
+    let name_of = |t: &Value| match t.get(name_key) {
+        Some(Value::String(s)) => s.clone(),
+        Some(o) => text(o.get("name")),
+        None => String::new(),
+    };
     reply
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|t| !text(t.get(name_key)).is_empty())
+        .filter(|t| !name_of(t).is_empty())
+        .take(50)
         .enumerate()
         .map(|(i, t)| {
+            let cover = t.get(name_key).filter(|o| o.is_object()).unwrap_or(t);
+            let artist = t.get("artist_name").and_then(Value::as_str).map(String::from).unwrap_or_else(|| text(t["artist"].get("name")));
             json!({
                 "rank": i as i64 + 1,
-                "name": text(t.get(name_key)),
-                "artist": text(t.get("artist_name")),
+                "name": name_of(t),
+                "artist": artist,
                 "playcount": int(t.get("total_listen_count")),
                 "listeners": int(t.get("total_user_count")),
                 "match": null,
-                "image": cover_url(t.get("caa_release_mbid").and_then(Value::as_str), int(t.get("caa_id"))),
+                "image": cover_url(cover.get("caa_release_mbid").and_then(Value::as_str), int(cover.get("caa_id"))),
             })
         })
         .collect()
@@ -179,7 +187,7 @@ impl Conn {
 
     /// An artist's most listened recordings or release groups ([albums]).
     pub fn artist_top(&self, mbid: &str, albums: bool) -> Result<Vec<Value>, LbError> {
-        let (path, key) = if albums { ("top-release-groups-for-artist", "release_group_name") } else { ("top-recordings-for-artist", "recording_name") };
+        let (path, key) = if albums { ("top-release-groups-for-artist", "release_group") } else { ("top-recordings-for-artist", "recording_name") };
         Ok(popular_items(&self.get_for(&format!("popularity/{path}/{mbid}"), &[], 30)?, key))
     }
 }
@@ -218,6 +226,10 @@ mod tests {
     fn popular_lists_skip_what_has_no_name() {
         let r = json!([{"recording_name": "One", "artist_name": "A", "total_listen_count": 9, "total_user_count": 3, "caa_id": 1, "caa_release_mbid": "m"},
             {"recording_name": ""}, {"recording_name": "Two"}]);
+        let g = json!([{"release_group": {"name": "Album", "caa_id": 3, "caa_release_mbid": "x"}, "artist": {"name": "Band"}, "total_listen_count": 7}]);
+        let gl = popular_items(&g, "release_group");
+        assert_eq!((gl[0]["name"].as_str(), gl[0]["artist"].as_str(), gl[0]["playcount"].as_i64()), (Some("Album"), Some("Band"), Some(7)));
+        assert!(gl[0]["image"].as_str().is_some());
         let l = popular_items(&r, "recording_name");
         assert_eq!((l.len(), l[1]["rank"].as_i64(), l[0]["playcount"].as_i64()), (2, Some(2), Some(9)));
         assert!(l[0]["image"].as_str().is_some());
