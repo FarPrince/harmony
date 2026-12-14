@@ -18,7 +18,7 @@ pub const AUDIO_EXTS: &[&str] = &[
 ];
 const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
 const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp"];
-const LYRIC_EXTS: &[&str] = &["lrc", "txt"];
+const LYRIC_EXTS: &[&str] = &["lrc", "lyricsfile", "txt"];
 
 fn ext_of(path: &Path) -> String {
     path.extension()
@@ -306,7 +306,7 @@ impl Library {
         roots
     }
 
-    /// Runs on a worker thread: every .lrc/.txt under [roots], by the keys a query can find it by.
+    /// Runs on a worker thread: every .lrc/.lyricsfile/.txt under [roots], by the keys a query can find it by.
     pub fn build_lyrics_index(roots: &[String]) -> HashMap<String, Vec<(String, Option<LrcTags>)>> {
         let mut idx: HashMap<String, Vec<(String, Option<LrcTags>)>> = HashMap::new();
         let mut seen = HashSet::new();
@@ -320,7 +320,7 @@ impl Library {
                 if !seen.insert(path.clone()) {
                     return;
                 }
-                let tags = if ext == "lrc" {
+                let tags = if ext == "lrc" || ext == "lyricsfile" {
                     LrcTags::read(&path)
                 } else {
                     None
@@ -353,7 +353,7 @@ impl Library {
                     let ext = ext_of(&p);
                     let path = p.to_string_lossy().into_owned();
                     if LYRIC_EXTS.contains(&ext.as_str()) {
-                        let tags = if ext == "lrc" {
+                        let tags = if ext == "lrc" || ext == "lyricsfile" {
                             LrcTags::read(&path)
                         } else {
                             None
