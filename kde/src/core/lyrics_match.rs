@@ -119,7 +119,8 @@ impl LyricsCandidate {
     }
 
     pub fn synced(&self) -> bool {
-        self.path.to_lowercase().ends_with(".lrc")
+        let p = self.path.to_lowercase();
+        p.ends_with(".lrc") || p.ends_with(".lyricsfile")
     }
 
     pub fn keys(&self) -> HashSet<String> {
