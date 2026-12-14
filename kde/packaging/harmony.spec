@@ -49,6 +49,7 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %changelog
 * Mon Dec 14 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.2.2-1
 - Artist pictures: only http(s) picture URLs are fetched, and curl is limited to http(s) including redirects
+- Qt 6.12: the package no longer requires Qt_6.12_PRIVATE_API
 * Sun Dec 13 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.2.1-1
 - Build QML as bytecode only: the binary no longer requires libQt6Qml.so.6(Qt_X.Y_PRIVATE_API), so Qt minor upgrades are no longer blocked by this package
 
