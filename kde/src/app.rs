@@ -95,7 +95,7 @@ pub struct App {
     pub toast_rev: i32,
 
     /// ListenBrainz: what Settings shows changed (lb_rev), the queue being sent (and whether to go again after), the
-    /// sign-in under way (and what to tell the user), the last scrobbling error and the profile totals.
+    /// sign-in under way (and what to tell the user), the last submitting error and the profile totals.
     pub lb_rev: i32,
     lb_flushing: bool,
     lb_again: bool,

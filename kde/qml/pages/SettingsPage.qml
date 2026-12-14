@@ -245,7 +245,7 @@ Flickable {
         }
 
         Section { text: "ListenBrainz" }
-        // the user's token from listenbrainz.org, then the account, scrobbling and its totals
+        // the user's token from listenbrainz.org, then the account, submitting and its totals
         Box {
             id: lbs
             first: true

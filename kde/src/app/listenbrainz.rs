@@ -35,8 +35,15 @@ impl App {
         let v = serde_json::to_value(&q[..q.len().min(500)]).unwrap_or(Value::Array(vec![]));
         self.cfg_set("listenbrainz.queue", v);
     }
-    /// The scrobbles the Last.fm version could not send yet are plays like any other: they are sent to ListenBrainz.
+    /// The plays the Last.fm version could not send yet are plays like any other: they are sent to ListenBrainz.
     pub(super) fn lb_migrate_queue(&mut self) {
+        // the two switches carry over too: someone who turned submitting or history off keeps it off
+        for k in ["enabled", "history"] {
+            let (old, new) = (format!("lastfm.{k}"), format!("listenbrainz.{k}"));
+            if let (Some(v), None) = (self.lib.cfg.get(&old).and_then(Value::as_bool), self.lib.cfg.get(&new)) {
+                self.cfg_set(&new, json!(v));
+            }
+        }
         let old: Vec<Pending> = self.lib.cfg.get("lastfm.queue").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         if old.is_empty() {
             return;
@@ -105,9 +112,9 @@ impl App {
             let not_found = || LbError::new(404, "ListenBrainz has no page for this.");
             let mbid_of = |c: &Conn| -> Option<String> {
                 known.clone().or_else(|| {
-                    // an artist is found through one of their tracks
-                    let t = (!name.is_empty()).then(|| c.lookup_track(&artist, &name).ok()).flatten()?;
-                    t["artistMbid"].as_str().map(String::from)
+                    // an artist is found through one of their tracks, or else by their name
+                    let by_track = (!name.is_empty()).then(|| c.lookup_track(&artist, &name).ok()).flatten().and_then(|t| t["artistMbid"].as_str().map(String::from));
+                    by_track.or_else(|| Conn::find_artist_mbid(&artist))
                 })
             };
             let r: Result<Value, LbError> = match kind.as_str() {
@@ -117,7 +124,7 @@ impl App {
                     None => Err(not_found()),
                 },
                 "album" => Ok(crate::core::details::album_details(&artist, &name)),
-                "topTracks" | "topAlbums" => match known.clone() {
+                "topTracks" | "topAlbums" => match mbid_of(&conn) {
                     Some(m) => conn.artist_top(&m, kind == "topAlbums").map(|l| json!(l)),
                     None => Err(not_found()),
                 },
@@ -229,6 +236,7 @@ impl App {
                         a.cfg_set("listenbrainz.token", json!(token));
                         a.cfg_set("listenbrainz.user", json!(user));
                         a.lb_error = None;
+                        a.lb_info.clear(); // answers cached while signed out or under another token
                         a.lb_flush();
                         a.lb_refresh_stats();
                         a.lb_refresh_history(false);
@@ -259,6 +267,8 @@ impl App {
         self.lb_error = Some(e.to_string());
         if e.unauthorized() {
             self.cfg_set("listenbrainz.token", json!("")); // the token was revoked
+            self.lb_message = Some("ListenBrainz refused the token. Paste a valid one to connect again.".into());
+            self.lb_info.clear();
         }
         self.lb_changed();
     }
@@ -277,7 +287,7 @@ impl App {
         });
     }
 
-    /// The track passed its scrobble point (half its length or 4 minutes): queued, then sent.
+    /// The track passed its listen point (half its length or 4 minutes): queued, then sent.
     pub(super) fn lb_scrobble(&mut self, t: usize, started: i64) {
         if !self.lib.cfg_bool("listenbrainz.enabled", true) || !self.lb_connected() {
             return;
@@ -394,9 +404,11 @@ impl App {
             };
             p(Box::new(move |a: &mut App| {
                 a.lb_history_loading = false;
+                // a top list that is not calculated yet (a new account) must not cost the recent list that did load
                 let got = r.and_then(|r| match t {
-                    Some(t) => t.map(|t| (r, Some(t))),
-                    None => Ok((r, None)),
+                    Some(Ok(t)) => Ok((r, Some(t))),
+                    Some(Err(e)) if e.code != 204 => Err(e),
+                    _ => Ok((r, None)),
                 });
                 match got {
                     Ok((r, t)) if a.lb_user() == user => {

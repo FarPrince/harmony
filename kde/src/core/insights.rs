@@ -43,21 +43,28 @@ pub fn peak(v: &[i64]) -> Option<usize> {
 }
 
 /// stats/user/{u}/daily-activity: {"Monday": [{hour, listen_count}, …], …}.
-pub fn parse_week(reply: &Value) -> Week {
+/// ListenBrainz cuts its hours in UTC, so the cells are moved by [shift] hours (the local offset) to be local ones.
+pub fn parse_week(reply: &Value, shift: i64) -> Week {
     let days = &reply["payload"]["daily_activity"];
-    let cells = WEEKDAYS
-        .iter()
-        .map(|d| {
-            let mut hours = vec![0i64; 24];
-            for h in days[*d].as_array().into_iter().flatten() {
-                if let Some(i) = int(h.get("hour")).filter(|h| (0..24).contains(h)) {
-                    hours[i as usize] += int(h.get("listen_count")).unwrap_or(0);
-                }
+    let mut cells = vec![vec![0i64; 24]; WEEKDAYS.len()];
+    for (d, name) in WEEKDAYS.iter().enumerate() {
+        for h in days[*name].as_array().into_iter().flatten() {
+            if let Some(i) = int(h.get("hour")).filter(|h| (0..24).contains(h)) {
+                let at = (d as i64 * 24 + i + shift).rem_euclid(WEEKDAYS.len() as i64 * 24);
+                cells[(at / 24) as usize][(at % 24) as usize] += int(h.get("listen_count")).unwrap_or(0);
             }
-            hours
-        })
-        .collect();
+        }
+    }
     Week { cells }
+}
+
+/// The local offset from UTC in whole hours, which is what moves ListenBrainz's UTC hours to local ones (a zone at a
+/// half hour is off by the half).
+pub fn local_shift() -> i64 {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as libc::time_t).unwrap_or(0);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&t, &mut tm) };
+    (tm.tm_gmtoff as f64 / 3600.0).round() as i64
 }
 
 /// A genre and the listens it had in each hour of the day.
@@ -70,7 +77,8 @@ pub struct GenreHours {
 }
 
 /// stats/user/{u}/genre-activity: [{genre, hour, listen_count}, …]; the [limit] genres with the most listens.
-pub fn parse_genre_hours(reply: &Value, limit: usize) -> Vec<GenreHours> {
+/// The hours are moved by [shift] like [parse_week]'s.
+pub fn parse_genre_hours(reply: &Value, limit: usize, shift: i64) -> Vec<GenreHours> {
     let mut by: HashMap<String, GenreHours> = HashMap::new();
     for g in reply["payload"]["genre_activity"].as_array().into_iter().flatten() {
         let (Some(name), Some(h)) = (g.get("genre").and_then(Value::as_str).filter(|n| !n.is_empty()), int(g.get("hour")).filter(|h| (0..24).contains(h))) else {
@@ -78,7 +86,7 @@ pub fn parse_genre_hours(reply: &Value, limit: usize) -> Vec<GenreHours> {
         };
         let n = int(g.get("listen_count")).unwrap_or(0);
         let e = by.entry(name.to_string()).or_insert_with(|| GenreHours { name: name.to_string(), hours: vec![0; 24], total: 0 });
-        e.hours[h as usize] += n;
+        e.hours[(h + shift).rem_euclid(24) as usize] += n;
         e.total += n;
     }
     let mut out: Vec<GenreHours> = by.into_values().filter(|g| g.total > 0).collect();
@@ -258,11 +266,11 @@ pub fn parse_year(year: i64, reply: &Value) -> Option<YearInMusic> {
 impl Client {
     /// When the user listens, in the span.
     pub fn week(&self, span: &Span) -> Result<Week, LbError> {
-        Ok(parse_week(&self.stats("daily-activity", span.range(), &[])?))
+        Ok(parse_week(&self.stats("daily-activity", span.range(), &[])?, local_shift()))
     }
     /// The genres by the hour of the day.
     pub fn genre_hours(&self, span: &Span) -> Result<Vec<GenreHours>, LbError> {
-        Ok(parse_genre_hours(&self.stats("genre-activity", span.range(), &[])?, 8))
+        Ok(parse_genre_hours(&self.stats("genre-activity", span.range(), &[])?, 8, local_shift()))
     }
     pub fn evolution(&self, span: &Span) -> Result<Evolution, LbError> {
         Ok(parse_evolution(&self.stats("artist-evolution-activity", span.range(), &[])?, 8))
@@ -286,15 +294,25 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn utc_hours_move_to_local_ones_across_midnight_and_the_week() {
+        let r = json!({"payload": {"daily_activity": {"Sunday": [{"hour": 22, "listen_count": 4}], "Monday": [{"hour": 1, "listen_count": 2}]}}});
+        // Sunday 22:00 UTC is Monday 01:00 three hours east; Monday 01:00 UTC is Monday 04:00
+        let w = parse_week(&r, 3);
+        assert_eq!((w.cells[0][1], w.cells[0][4], w.cells[6][22], w.total()), (4, 2, 0, 6));
+        // and Monday 01:00 UTC is Sunday 22:00 three hours west
+        assert_eq!(parse_week(&r, -3).cells[6][22], 2);
+    }
+
+    #[test]
     fn the_week_is_seven_rows_of_hours() {
         let r = json!({"payload": {"daily_activity": {
             "Friday": [{"hour": 21, "listen_count": 5}, {"hour": 22, "listen_count": 1}],
             "Monday": [{"hour": 9, "listen_count": 2}, {"hour": 24, "listen_count": 99}]}}});
-        let w = parse_week(&r);
+        let w = parse_week(&r, 0);
         assert_eq!((w.cells.len(), w.cells[0].len(), w.total()), (7, 24, 8));
         assert_eq!((peak(&w.weekdays()), peak(&w.hours())), (Some(4), Some(21)));
         assert_eq!(peak(&[0, 0]), None);
-        assert_eq!(parse_week(&json!({})).total(), 0);
+        assert_eq!(parse_week(&json!({}), 0).total(), 0);
     }
 
     #[test]
@@ -302,7 +320,7 @@ mod tests {
         let r = json!({"payload": {"genre_activity": [
             {"genre": "ambient", "hour": 3, "listen_count": 20}, {"genre": "rock", "hour": 3, "listen_count": 5},
             {"genre": "rock", "hour": 15, "listen_count": 30}, {"genre": "bad", "hour": 30, "listen_count": 99}]}});
-        let g = parse_genre_hours(&r, 2);
+        let g = parse_genre_hours(&r, 2, 0);
         assert_eq!(g.iter().map(|g| (g.name.as_str(), g.total)).collect::<Vec<_>>(), vec![("rock", 35), ("ambient", 20)]);
         assert_eq!((g[0].hours[3], g[0].hours[15], g[0].hours.len()), (5, 30, 24));
     }

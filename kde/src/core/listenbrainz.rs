@@ -288,7 +288,7 @@ impl Conn {
     /// The user's [count] most played recordings of all time (at most 1000).
     pub fn top_recordings(&self, user: &str, count: usize) -> Result<Vec<LbEntry>, LbError> {
         let q = [("range", "all_time".to_string()), ("count", count.min(1000).to_string())];
-        let j = self.get_for(&format!("stats/user/{}/recordings", encode(user)), &q, 40)?;
+        let j = self.get_for(&format!("stats/user/{}/recordings", segment(user)), &q, 40)?;
         Ok(j["payload"]["recordings"].as_array().into_iter().flatten().map(recording_entry).filter(|e| !e.title.is_empty()).collect())
     }
 

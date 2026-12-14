@@ -174,6 +174,14 @@ impl Conn {
         Ok(track_details(artist, track, &j))
     }
 
+    /// The MusicBrainz id of the artist with this name, for when no track of theirs is at hand to find it through. This
+    /// asks MusicBrainz itself (without the token) and takes only a near-certain match.
+    pub fn find_artist_mbid(name: &str) -> Option<String> {
+        let mb = Conn { base: "https://musicbrainz.org/ws/2/".into(), token: String::new() };
+        let j = mb.get("artist", &[("query", format!("artist:\"{}\"", name.replace('"', ""))), ("fmt", "json".into()), ("limit", "3".into())]).ok()?;
+        pick_artist(&j, name)
+    }
+
     /// An artist by its MusicBrainz id, with how often it was listened to.
     pub fn artist(&self, name: &str, mbid: &str) -> Result<Value, LbError> {
         let meta = self.get("metadata/artist/", &[("artist_mbids", mbid.to_string()), ("inc", "artist tag".into())])?;
@@ -192,9 +200,24 @@ impl Conn {
     }
 }
 
+/// The id of the best search hit that is the artist asked for.
+fn pick_artist(j: &Value, name: &str) -> Option<String> {
+    j["artists"].as_array()?.iter().find_map(|a| {
+        let same = a["name"].as_str()?.to_lowercase() == name.to_lowercase();
+        (same && a["score"].as_i64().unwrap_or(0) >= 90).then(|| a["id"].as_str().map(String::from)).flatten()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_artist_search_takes_only_the_exact_name() {
+        let j = json!({"artists": [{"id": "x", "name": "Bonobos", "score": 100}, {"id": "b1", "name": "bonobo", "score": 98}]});
+        assert_eq!(pick_artist(&j, "Bonobo").as_deref(), Some("b1"));
+        assert_eq!(pick_artist(&j, "Nobody"), None);
+    }
 
     #[test]
     fn a_track_comes_with_its_album_tags_and_length() {
