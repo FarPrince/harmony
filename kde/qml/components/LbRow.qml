@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Harmony
 
-// A Last.fm history entry with no file in the library, laid out like a track row with what Last.fm knows about it
-// (its cover picture, artist, album, length) and a cloud mark; it cannot be played, and a click opens its Last.fm
+// A ListenBrainz history entry with no file in the library, laid out like a track row with what ListenBrainz knows about it
+// (its cover picture, artist, album, length) and a cloud mark; it cannot be played, and a click opens its ListenBrainz
 // details when they can be looked up ([clickable]).
 Item {
     id: row

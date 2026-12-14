@@ -374,7 +374,7 @@ ApplicationWindow {
     InfoDialog { id: infoDialog }
     TagEditor { id: tagEditor }
     LyricsEditor { id: lyricsEditor }
-    Component { id: fmDetails; FmDetails {} }
+    Component { id: lbDetails; LbDetails {} }
 
     function showAudioInfo(item) {
         audioInfo.cs = Nav.npOpen ? Theme.np : Theme.bar
@@ -415,8 +415,8 @@ ApplicationWindow {
             { label: "Edit tags", icon: Icons.edit, action: "tags" },
             { label: "Edit lyrics", icon: Icons.lyrics, action: "lyrics" },
             { label: "Track info", icon: Icons.infoOutline, action: "info" },
-        ]).concat(Nav.fmLookups && trackMenu.info.artists && trackMenu.info.artists.length && !String(trackMenu.info.artists[0]).startsWith("Unknown")
-            ? [{ label: "Last.fm details", icon: Icons.queryStats, action: "lastfm" }] : [])
+        ]).concat(Nav.lbLookups && trackMenu.info.artists && trackMenu.info.artists.length && !String(trackMenu.info.artists[0]).startsWith("Unknown")
+            ? [{ label: "ListenBrainz details", icon: Icons.queryStats, action: "listenbrainz" }] : [])
          .concat([
             { label: "Select", icon: Icons.checkCircleOutline, action: "select" },
         ])
@@ -431,9 +431,9 @@ ApplicationWindow {
             else if (a === "tags") tagEditor.edit([trackMenu.track], false)
             else if (a === "lyrics") lyricsEditor.edit(trackMenu.track)
             else if (a === "info") win.showTrackInfo(trackMenu.track)
-            else if (a === "lastfm") {
+            else if (a === "listenbrainz") {
                 const t = trackMenu.info
-                Nav.fmDetails(t.artists[0], t.title, t.album && !String(t.album).startsWith("Unknown") ? t.album : "")
+                Nav.lbDetails(t.artists[0], t.title, t.album && !String(t.album).startsWith("Unknown") ? t.album : "")
             }
             else if (a === "select") Nav.toggleSelected({ kind: "track", key: String(trackMenu.track), label: trackMenu.info.title }, trackMenu.list, trackMenu.row)
         }
@@ -497,8 +497,8 @@ ApplicationWindow {
         }
         function onEditAlbumRequested(key) { win.editAlbum(key) }
         function onDialogRequested(name, arg) { if (name === "audioInfo") win.showAudioInfo(arg) }
-        function onFmDetailsRequested(artist, track, album) {
-            fmDetails.createObject(win.contentItem, { cs: Nav.npOpen ? Theme.np : Theme.lib, artist: artist, track: track, album: album }).open()
+        function onLbDetailsRequested(artist, track, album) {
+            lbDetails.createObject(win.contentItem, { cs: Nav.npOpen ? Theme.np : Theme.lib, artist: artist, track: track, album: album }).open()
         }
         function onSearchRequested(q) { Nav.npOpen = false; search.text = q; searchDelay.stop(); Nav.search(q) }
     }

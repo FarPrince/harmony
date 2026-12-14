@@ -3,8 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import Harmony
 
-// What Last.fm knows about a track, its artist and its album, as the Flutter version's details popup: a section each.
-// Give [track] for a track, [album] for an album, or just an [artist]; a track's album is shown too once Last.fm has
+// What ListenBrainz (with MusicBrainz) knows about a track, its artist and its album: a section each.
+// Give [track] for a track, [album] for an album, or just an [artist]; a track's album is shown too once ListenBrainz has
 // said which one it is on. Made for one showing and destroyed when it closes.
 Popup {
     id: d
@@ -12,7 +12,7 @@ Popup {
     property string artist: ""
     property string track: ""
     property string album: ""
-    readonly property bool connected: { try { return JSON.parse(Backend.lastfm).connected === true } catch (e) { return false } }
+    readonly property bool connected: { try { return JSON.parse(Backend.listenbrainz).connected === true } catch (e) { return false } }
     parent: T.Overlay.overlay
     anchors.centerIn: parent
     modal: true
@@ -26,17 +26,17 @@ Popup {
     onOpened: Nav.popups++
     onClosed: { Nav.popups--; destroy() }
 
-    FmLookup { id: trackInfo; kind: "track"; artist: d.artist; name: d.track; active: d.track !== "" }
-    FmLookup { id: artistInfo; kind: "artist"; artist: d.artist }
-    // the album given, else the one Last.fm says the track is on
+    LbLookup { id: trackInfo; kind: "track"; artist: d.artist; name: d.track; active: d.track !== "" }
+    LbLookup { id: artistInfo; kind: "artist"; artist: d.artist; name: d.track }
+    // the album given, else the one ListenBrainz says the track is on
     readonly property bool knownAlbum: album !== ""
     readonly property string albumArtist: knownAlbum ? artist : trackInfo.data && trackInfo.data.artist ? trackInfo.data.artist : artist
     readonly property string albumName: knownAlbum ? album : trackInfo.data ? trackInfo.data.album : ""
-    FmLookup { id: albumInfo; kind: "album"; artist: d.albumArtist; name: d.albumName; active: d.albumName !== "" }
+    LbLookup { id: albumInfo; kind: "album"; artist: d.albumArtist; name: d.albumName; active: d.albumName !== "" }
 
     function search(q) { close(); Nav.searchFor(q) }
     function showLists(title, artist, lists) { listsComp.createObject(d.parent, { cs: d.cs, title: title, artist: artist, lists: lists }).open() }
-    Component { id: listsComp; FmLists {} }
+    Component { id: listsComp; LbLists {} }
 
     contentItem: Column {
         Item {
@@ -47,7 +47,7 @@ Popup {
                 width: parent.width - x - 56
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 6
-                text: "Last.fm details"
+                text: "ListenBrainz details"
                 elide: Text.ElideRight
                 color: d.cs.fgSurface
                 font.pixelSize: Theme.titleLarge
@@ -78,7 +78,7 @@ Popup {
                 width: flick.width - 32
                 bottomPadding: 20
                 topPadding: 4
-                FmSection {
+                LbSection {
                     visible: d.track !== ""
                     width: parent.width
                     cs: d.cs
@@ -88,7 +88,7 @@ Popup {
                     lookup: trackInfo
                     onSearched: (q) => d.search(q)
                 }
-                FmSection {
+                LbSection {
                     width: parent.width
                     cs: d.cs
                     kind: "artist"
@@ -98,8 +98,8 @@ Popup {
                     onSearched: (q) => d.search(q)
                     onListsRequested: (t, a, l) => d.showLists(t, a, l)
                 }
-                // nothing for a track Last.fm knows no album for, and a track's album only once it is known
-                FmSection {
+                // nothing for a track ListenBrainz knows no album for, and a track's album only once it is known
+                LbSection {
                     visible: d.albumName !== "" && (d.knownAlbum || !albumInfo.loading)
                     width: parent.width
                     cs: d.cs
@@ -115,7 +115,7 @@ Popup {
                     x: 8
                     width: parent.width - 16
                     topPadding: 4
-                    text: "Connect Last.fm in Settings to see your own scrobbles here."
+                    text: "Connect ListenBrainz in Settings to look things up here."
                     wrapMode: Text.Wrap
                     color: d.cs.fgSurfaceVariant
                     font.pixelSize: 12

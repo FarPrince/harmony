@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import Harmony
 
-// A second popup over the Last.fm details with the lists of an artist (top tracks, top albums, similar artists: a tab
+// A second popup over the ListenBrainz details with the lists of an artist (top tracks and top albums: a tab
 // each) or of an album (its track list, no tabs). A list is fetched when its tab is first shown; a row opens the
 // details of it. Made for one showing and destroyed when it closes.
 Popup {
@@ -11,7 +11,7 @@ Popup {
     property QtObject cs: Theme.lib
     property string title: ""
     property string artist: ""
-    /// [{kind: topTracks | topAlbums | similar | trackList, label, artist, items (a track list's own)}]
+    /// [{kind: topTracks | topAlbums | trackList, label, artist, items (a track list's own)}]
     property var lists: []
     property int tab: 0
     readonly property bool tabs: lists.length > 1
@@ -29,19 +29,18 @@ Popup {
     onOpened: Nav.popups++
     onClosed: { Nav.popups--; destroy() }
 
-    FmLookup { id: lookup; kind: d.sub.kind === "trackList" ? "" : d.sub.kind || ""; artist: d.sub.artist || d.artist }
+    LbLookup { id: lookup; kind: d.sub.kind === "trackList" ? "" : d.sub.kind || ""; artist: d.sub.artist || d.artist }
     readonly property bool own: sub.kind === "trackList"
     readonly property bool loading: !own && lookup.loading
     readonly property string error: own ? "" : lookup.error
     readonly property var items: own ? sub.items || [] : lookup.data || []
 
-    /// Who made the track or album of a row (a track's own artist when Last.fm names one).
+    /// Who made the track or album of a row (a track's own artist when ListenBrainz names one).
     function whoOf(it) { return it.artist || d.sub.artist || d.artist }
     function openRow(it) {
         const k = d.sub.kind
-        if (k === "similar") Nav.fmDetails(it.name, "", "")
-        else if (k === "topAlbums") Nav.fmDetails(whoOf(it), "", it.name)
-        else Nav.fmDetails(whoOf(it), it.name, "")
+        if (k === "topAlbums") Nav.lbDetails(whoOf(it), "", it.name)
+        else Nav.lbDetails(whoOf(it), it.name, "")
     }
 
     contentItem: Column {
@@ -116,7 +115,7 @@ Popup {
                 y: 32
                 width: parent.width - 64
                 horizontalAlignment: Text.AlignHCenter
-                text: "Last.fm has nothing to show here."
+                text: "ListenBrainz has nothing to show here."
                 color: d.cs.fgSurfaceVariant
                 font.pixelSize: Theme.body
             }
@@ -133,7 +132,7 @@ Popup {
                 WheelScroll { flick: list }
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
                 model: visible ? d.items : []
-                delegate: FmListRow {
+                delegate: LbListRow {
                     width: list.width
                     cs: d.cs
                     kind: d.sub.kind

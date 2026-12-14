@@ -534,10 +534,10 @@ impl Library {
         v
     }
 
-    /// Every Last.fm history entry in order with the library file it matches (None: there is none); the same song is
+    /// Every ListenBrainz history entry in order with the library file it matches (None: there is none); the same song is
     /// listed once. A match is the title (or the title without "(From …)" / "[…]" / "- Remastered" notes) plus any of
     /// the track's artists, so tags like "A; B" and small naming differences still find the file. As the Flutter version.
-    pub fn history_items(&self, entries: &[super::lastfm::FmEntry]) -> Vec<(usize, Option<usize>)> {
+    pub fn history_items(&self, entries: &[super::listenbrainz::LbEntry]) -> Vec<(usize, Option<usize>)> {
         let mut exact: HashMap<String, Vec<(usize, String)>> = HashMap::new();
         let mut loose: HashMap<String, Vec<(usize, String)>> = HashMap::new();
         for (i, t) in self.tracks.iter().enumerate() {

@@ -1,228 +1,73 @@
-// The Charts page's data, as the Flutter version's: the user's top artists, albums and tracks of a period or of a range
-// of days, how far each moved since the period before, the scrobbles per slice of the period, and the tags of the
-// artists played most. Times are Unix seconds, and days are the local calendar's.
-use super::lastfm::{self, image, int, maps, text, FmEntry, FmError, Keys};
-use super::model::{days_from_civil, local_date};
-use super::report::{Scan, ScanBuilder};
+// The Charts page's data: the user's top artists, albums and tracks of a period, how far each moved since the period
+// before, the listens per slice of the period, and the genres of the music played. All of it comes from the statistics
+// ListenBrainz calculates (stats/user/{user}/…), which only know its own periods: the current week, month and year, the
+// last ones, and all time. Times are Unix seconds.
+use super::listenbrainz::{cover_url, int, Conn, LbError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
 
 pub const KINDS: [&str; 3] = ["artists", "albums", "tracks"];
 
-/// The most entries Last.fm sends for a range of days (user.getWeekly*Chart); a reply this long may be cut short.
-pub const WEEKLY_CAP: usize = 1000;
-
-// ───────────── days ─────────────
-
-/// Local midnight of [y]-[m]-[d]; days and months out of range roll over, as Dart's DateTime does.
-pub fn mk(y: i64, m: i64, d: i64) -> i64 {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    tm.tm_year = (y - 1900) as i32;
-    tm.tm_mon = (m - 1) as i32;
-    tm.tm_mday = d as i32;
-    tm.tm_isdst = -1;
-    unsafe { libc::mktime(&mut tm) as i64 }
-}
-
-/// The local date of [secs].
-pub fn ymd(secs: i64) -> (i64, i64, i64) {
-    local_date(secs * 1000)
-}
-
-/// Days since 1970-01-01 of the local calendar day [secs] is on.
-pub fn day_number(secs: i64) -> i64 {
-    let (y, m, d) = ymd(secs);
-    days_from_civil(y, m, d)
-}
-
-/// "2026-10-16" → (2026, 10, 16).
-pub fn parse_ymd(s: &str) -> Option<(i64, i64, i64)> {
-    let p: Vec<&str> = s.split('-').collect();
-    if p.len() != 3 || p[0].len() != 4 || p[1].len() != 2 || p[2].len() != 2 {
-        return None;
-    }
-    Some((p[0].parse().ok()?, p[1].parse().ok()?, p[2].parse().ok()?))
-}
-
-fn fmt_ymd((y, m, d): (i64, i64, i64)) -> String {
-    format!("{y:04}-{m:02}-{d:02}")
-}
+/// How many rows of a chart are read (ListenBrainz sends at most a thousand to a call).
+pub const TOP: usize = 100;
 
 // ───────────── the period ─────────────
 
-/// The time the page shows: a period of Last.fm's (week, month, quarter, half, year, overall), or a custom range of
-/// whole days ([from] to [to], both included).
+/// The time the page shows: one of ListenBrainz's periods.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub period: String,
-    pub from: Option<(i64, i64, i64)>,
-    pub to: Option<(i64, i64, i64)>,
 }
 
-pub const PERIODS: [&str; 7] = ["week", "month", "quarter", "half", "year", "overall", "custom"];
+/// (name, label, ListenBrainz's range, the range of the period before). The current week, month and year are compared
+/// with the whole one before; ListenBrainz keeps no second-last ones, so those and all time have nothing to compare with.
+pub const PERIODS: [(&str, &str, &str, Option<&str>); 7] = [
+    ("week", "This week", "this_week", Some("week")),
+    ("month", "This month", "this_month", Some("month")),
+    ("year", "This year", "this_year", Some("year")),
+    ("last_week", "Last week", "week", None),
+    ("last_month", "Last month", "month", None),
+    ("last_year", "Last year", "year", None),
+    ("overall", "All time", "all_time", None),
+];
 
 impl Span {
-    /// The period as chosen; an unknown one, or a custom one without its two days, is a month.
-    pub fn new(period: &str, from: &str, to: &str) -> Span {
-        let (f, t) = (parse_ymd(from), parse_ymd(to));
-        let p = if !PERIODS.contains(&period) || (period == "custom" && (f.is_none() || t.is_none())) { "month" } else { period };
-        if p == "custom" {
-            Span { period: p.into(), from: f, to: t }
-        } else {
-            Span { period: p.into(), from: None, to: None }
-        }
+    /// The period as chosen; one that is not (any more) offered is this month.
+    pub fn new(period: &str) -> Span {
+        let p = if PERIODS.iter().any(|p| p.0 == period) { period } else { "month" };
+        Span { period: p.into() }
     }
-    pub fn is_custom(&self) -> bool {
-        self.period == "custom" && self.from.is_some() && self.to.is_some()
+    fn row(&self) -> &'static (&'static str, &'static str, &'static str, Option<&'static str>) {
+        PERIODS.iter().find(|p| p.0 == self.period).unwrap_or(&PERIODS[1])
     }
-    /// Names the span in caches: the period's name, or the two days.
+    /// Names the span in caches.
     pub fn key(&self) -> String {
-        match (self.is_custom(), self.from, self.to) {
-            (true, Some(f), Some(t)) => format!("custom:{}:{}", fmt_ymd(f), fmt_ymd(t)),
-            _ => self.period.clone(),
-        }
+        self.period.clone()
     }
-    /// Last.fm's own name for the period (user.getTop*).
-    pub fn api_name(&self) -> &'static str {
-        match self.period.as_str() {
-            "week" => "7day",
-            "month" => "1month",
-            "quarter" => "3month",
-            "half" => "6month",
-            "year" => "12month",
-            _ => "overall",
-        }
+    /// ListenBrainz's name for the period (the `range` of the stats calls).
+    pub fn range(&self) -> &'static str {
+        self.row().2
     }
-    fn days(&self) -> Option<i64> {
-        match self.period.as_str() {
-            "week" => Some(7),
-            "month" => Some(30),
-            "quarter" => Some(90),
-            "half" => Some(180),
-            "year" => Some(365),
-            _ => None,
-        }
+    /// ListenBrainz's name for the period before; None when it has no such.
+    pub fn previous(&self) -> Option<&'static str> {
+        self.row().3
     }
-    fn first_end(&self) -> Option<(i64, i64)> {
-        let ((fy, fm, fd), (ty, tm, td)) = (self.from?, self.to?);
-        Some((mk(fy, fm, fd), mk(ty, tm, td + 1)))
-    }
-
-    /// [start, end) of the span. A period ends now; all time starts at [since] (the day the account was made).
-    pub fn range(&self, now: i64, since: Option<i64>) -> (i64, i64) {
-        if self.is_custom() {
-            return self.first_end().unwrap_or((now, now));
-        }
-        match self.days() {
-            None => (since.unwrap_or(0), now),
-            Some(d) => (now - d * 86400, now),
-        }
-    }
-
-    /// The time of the same length just before, [start, end). None for all time.
-    pub fn previous(&self, now: i64) -> Option<(i64, i64)> {
-        if self.period == "overall" {
-            return None;
-        }
-        let (s, e) = self.range(now, None);
-        Some((s - (e - s), s))
-    }
-
-    /// The slices the scrobble graph counts, oldest first. 1 week is 7 bars, 1 month 10 bars of 3 days, 3 months 13
-    /// weeks, 6 months 13 fortnights, 1 year a bar a calendar month (the first and last cut to the year), all time a bar
-    /// a year (at most the last 15, from [since] on); a custom range as [custom_slices].
-    pub fn slices(&self, now: i64, since: Option<i64>) -> Vec<(i64, i64)> {
-        let (ny, nm, nd) = ymd(now);
-        let day = |off: i64| mk(ny, nm, nd + off);
-        let every = |count: i64, days: i64| -> Vec<(i64, i64)> {
-            let start = 1 - count * days; // 1: tomorrow's midnight is the end
-            (0..count).map(|i| (day(start + i * days), day(start + (i + 1) * days))).collect()
-        };
-        match self.period.as_str() {
-            "week" => every(7, 1),
-            "month" => every(10, 3),
-            "quarter" => every(13, 7),
-            "half" => every(13, 14),
-            "year" => custom_slices(day(1 - 365), day(1)),
-            "overall" => {
-                let first = since.map(|s| ymd(s).0).unwrap_or(ny).clamp(ny - 14, ny);
-                (first..=ny).map(|y| (mk(y, 1, 1), mk(y + 1, 1, 1))).collect()
-            }
-            _ => match self.first_end() {
-                Some((a, b)) => custom_slices(a, b),
-                None => every(10, 3),
-            },
-        }
-    }
-
-    /// The slices of the period before, one for each of [slices]: 1 year goes back a year month by month; the others
-    /// go back by as many days as the slices cover. None for all time.
-    pub fn previous_slices(&self, now: i64, since: Option<i64>) -> Option<Vec<(i64, i64)>> {
-        if self.period == "overall" {
-            return None;
-        }
-        let here = self.slices(now, since);
-        if here.is_empty() {
-            return Some(vec![]);
-        }
-        if self.period == "year" {
-            let back = |t: i64| {
-                let (y, m, d) = ymd(t);
-                mk(y - 1, m, d)
-            };
-            return Some(here.iter().map(|&(a, b)| (back(a), back(b))).collect());
-        }
-        let shift = day_number(here[here.len() - 1].1) - day_number(here[0].0);
-        let back = |t: i64| {
-            let (y, m, d) = ymd(t);
-            mk(y, m, d - shift)
-        };
-        Some(here.iter().map(|&(a, b)| (back(a), back(b))).collect())
+    pub fn label(&self) -> &'static str {
+        self.row().1
     }
 }
 
-/// The slices of a range of days: up to 15 days a bar a day; up to 100 days about 12 bars; up to 15 months a bar a
-/// calendar month; up to about 5 years a bar a quarter; longer a bar a year (the last 15). The first and last slice
-/// are cut to the range.
-pub fn custom_slices(from: i64, end: i64) -> Vec<(i64, i64)> {
-    let n = day_number(end) - day_number(from);
-    let (fy, fm, fd) = ymd(from);
-    let day = |off: i64| mk(fy, fm, fd + off);
-    let cut = |s: Vec<(i64, i64)>| -> Vec<(i64, i64)> {
-        s.into_iter().filter(|&(a, b)| b > from && a < end).map(|(a, b)| (a.max(from), b.min(end))).collect()
-    };
-    if n <= 15 {
-        return (0..n).map(|i| (day(i), day(i + 1))).collect();
-    }
-    if n <= 100 {
-        let step = (n + 11) / 12;
-        return (0..n).step_by(step as usize).map(|i| (day(i), day((i + step).min(n)))).collect();
-    }
-    let months = |first_month: i64, step: i64| {
-        let mut out = Vec::new();
-        let mut m = first_month;
-        while mk(fy, m, 1) < end {
-            out.push((mk(fy, m, 1), mk(fy, m + step, 1)));
-            m += step;
-        }
-        out
-    };
-    if n <= 460 {
-        return cut(months(fm, 1));
-    }
-    if n <= 1900 {
-        return cut(months((fm - 1) / 3 * 3 + 1, 3));
-    }
-    let mut years = Vec::new();
-    let mut y = fy;
-    while mk(y, 1, 1) < end {
-        years.push((mk(y, 1, 1), mk(y + 1, 1, 1)));
-        y += 1;
-    }
-    let skip = years.len().saturating_sub(15);
-    cut(years.split_off(skip))
+/// The local midnight of the calendar day [secs] falls on in UTC, which is how ListenBrainz cuts its slices: a bar for
+/// January 2026 is shown as January 2026 wherever the user is.
+pub fn calendar_midnight(secs: i64) -> i64 {
+    let t = secs as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::gmtime_r(&t, &mut tm) };
+    tm.tm_hour = 0;
+    tm.tm_min = 0;
+    tm.tm_sec = 0;
+    tm.tm_isdst = -1;
+    unsafe { libc::mktime(&mut tm) as i64 }
 }
 
 // ───────────── charts ─────────────
@@ -238,12 +83,14 @@ pub struct ChartRow {
     pub artist: String,
     pub playcount: i64,
     pub image: Option<String>,
+    /// An artist's MusicBrainz id, which its details are looked up by.
+    pub mbid: Option<String>,
     /// Places gained since the period before (negative: lost). None: not compared, or new.
     pub change: Option<i64>,
     pub is_new: bool,
 }
 
-/// A chart as the page shows it, as the Flutter version keeps it on disk.
+/// A chart as the page shows it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChartData {
@@ -257,50 +104,37 @@ pub struct ChartData {
     pub previous_unique: Option<i64>,
 }
 
-fn item(kind: &str) -> &'static str {
+/// The endpoint, the list in its reply, the name field and the count field of a kind of chart.
+fn shape(kind: &str) -> (&'static str, &'static str, &'static str, &'static str) {
     match kind {
-        "artists" => "artist",
-        "albums" => "album",
-        _ => "track",
+        "artists" => ("artists", "artists", "artist_name", "total_artist_count"),
+        "albums" => ("release-groups", "release_groups", "release_group_name", "total_release_group_count"),
+        _ => ("recordings", "recordings", "track_name", "total_recording_count"),
     }
 }
 
-fn method(kind: &str, weekly: bool) -> &'static str {
-    match (kind, weekly) {
-        ("artists", false) => "user.getTopArtists",
-        ("albums", false) => "user.getTopAlbums",
-        (_, false) => "user.getTopTracks",
-        ("artists", true) => "user.getWeeklyArtistChart",
-        ("albums", true) => "user.getWeeklyAlbumChart",
-        (_, true) => "user.getWeeklyTrackChart",
-    }
-}
-
-/// The rows of user.getTop* ("topartists" …) or user.getWeekly*Chart ("weeklyartistchart" …).
-pub fn parse_chart(kind: &str, reply: &Value) -> Vec<ChartRow> {
-    let it = item(kind);
-    let b = reply.get(format!("top{it}s")).or_else(|| reply.get(format!("weekly{it}chart")));
+/// The rows of a stats reply and how many there are in all; [offset] is where its list starts.
+pub fn parse_chart(kind: &str, reply: &Value) -> (Vec<ChartRow>, Option<i64>) {
+    let (_, list, name, total) = shape(kind);
+    let p = &reply["payload"];
+    let offset = int(p.get("offset")).unwrap_or(0);
     let mut out: Vec<ChartRow> = Vec::new();
-    for t in maps(b.and_then(|b| b.get(it))) {
-        let name = text(t.get("name"));
-        if name.is_empty() {
+    for t in p[list].as_array().into_iter().flatten() {
+        let n = t.get(name).and_then(Value::as_str).unwrap_or_default();
+        if n.is_empty() {
             continue;
         }
         out.push(ChartRow {
-            rank: int(t.get("@attr").and_then(|a| a.get("rank"))).unwrap_or(out.len() as i64 + 1),
-            name,
-            artist: if kind == "artists" { String::new() } else { text(t.get("artist")) },
-            playcount: int(t.get("playcount")).unwrap_or(0),
-            image: image(t.get("image")),
+            rank: offset + out.len() as i64 + 1,
+            name: n.into(),
+            artist: if kind == "artists" { String::new() } else { t.get("artist_name").and_then(Value::as_str).unwrap_or_default().into() },
+            playcount: int(t.get("listen_count")).unwrap_or(0),
+            image: if kind == "artists" { None } else { cover_url(t.get("caa_release_mbid").and_then(Value::as_str), int(t.get("caa_id"))) },
+            mbid: if kind == "artists" { t.get("artist_mbid").and_then(Value::as_str).map(String::from) } else { None },
             ..Default::default()
         });
     }
-    out
-}
-
-/// How many entries user.getTop* says there are in all.
-pub fn parse_total(kind: &str, reply: &Value) -> Option<i64> {
-    int(reply.get(format!("top{}s", item(kind))).and_then(|b| b.get("@attr")).and_then(|a| a.get("total")))
+    (out, int(p.get(total)))
 }
 
 /// Tells a row apart across two charts of the same kind.
@@ -312,8 +146,8 @@ pub fn chart_key(kind: &str, r: &ChartRow) -> String {
     }
 }
 
-/// [current] with how far each row moved since [previous] (the whole chart of the period before). A row that was not
-/// in it is new, unless that chart was [truncated] at the cap: then it gets no arrow.
+/// [current] with how far each row moved since [previous] (the chart of the period before). A row that was not in it is
+/// new, unless that chart was [truncated] at what is read: then it gets no arrow.
 pub fn compare(kind: &str, current: Vec<ChartRow>, previous: &[ChartRow], truncated: bool) -> Vec<ChartRow> {
     let mut before = std::collections::HashMap::new();
     for r in previous {
@@ -332,46 +166,19 @@ pub fn compare(kind: &str, current: Vec<ChartRow>, previous: &[ChartRow], trunca
         .collect()
 }
 
-/// Charts of parts of a range added up: every entry once with its plays summed, most played first and ranked.
-pub fn merge(kind: &str, pieces: Vec<Vec<ChartRow>>) -> Vec<ChartRow> {
-    let mut order: Vec<String> = Vec::new();
-    let mut sum: std::collections::HashMap<String, ChartRow> = std::collections::HashMap::new();
-    for r in pieces.into_iter().flatten() {
-        let k = chart_key(kind, &r);
-        match sum.get_mut(&k) {
-            Some(h) => {
-                h.playcount += r.playcount;
-                if h.image.is_none() {
-                    h.image = r.image;
-                }
-            }
-            None => {
-                order.push(k.clone());
-                sum.insert(k, ChartRow { change: None, is_new: false, ..r });
-            }
-        }
-    }
-    let mut out: Vec<ChartRow> = order.into_iter().filter_map(|k| sum.remove(&k)).collect();
-    out.sort_by(|a, b| b.playcount.cmp(&a.playcount).then_with(|| a.name.cmp(&b.name)));
-    for (i, r) in out.iter_mut().enumerate() {
-        r.rank = i as i64 + 1;
-    }
-    out
-}
-
-// ───────────── the scrobble graph ─────────────
+// ───────────── the listening graph ─────────────
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Graph {
-    /// [from, to, scrobbles] of each slice.
+    /// [from, to, listens] of each slice, oldest first; `to` is the start of the next slice.
     pub bars: Vec<(i64, i64, i64)>,
     /// When it was counted (ms).
     pub at: i64,
-    /// The scrobbles of the period before (None: all time, or not counted).
+    /// The listens of the period before (None: it has none to compare with).
     #[serde(rename = "previousTotal")]
     pub previous_total: Option<i64>,
-    /// The scrobbles of the slice of the period before that matches each bar, when they were counted.
+    /// The listens of the slice of the period before that matches each bar, when both have as many slices.
     #[serde(rename = "prev")]
     pub previous: Option<Vec<i64>>,
 }
@@ -382,7 +189,20 @@ impl Graph {
     }
 }
 
-// ───────────── tags ─────────────
+/// The slices of stats/user/{u}/listening-activity.
+pub fn parse_activity(reply: &Value) -> Vec<(i64, i64, i64)> {
+    reply["payload"]["listening_activity"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| {
+            let (from, to) = (int(b.get("from_ts"))?, int(b.get("to_ts"))?);
+            Some((calendar_midnight(from), calendar_midnight(to + 1), int(b.get("listen_count")).unwrap_or(0)))
+        })
+        .collect()
+}
+
+// ───────────── genres ─────────────
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -391,73 +211,26 @@ pub struct Tag {
     pub count: i64,
 }
 
-/// artist.getTopTags: the tags with how strongly each is tied to it, 0 to 100.
-pub fn parse_top_tags(reply: &Value) -> Vec<Tag> {
-    maps(reply.get("toptags").and_then(|t| t.get("tag")))
-        .into_iter()
-        .map(|t| Tag { name: text(t.get("name")), count: int(t.get("count")).unwrap_or(0) })
-        .filter(|t| !t.name.is_empty())
-        .collect()
-}
-
-/// Tags that say something about the listener rather than the music.
-const IGNORED_TAGS: [&str; 15] = [
-    "seen live",
-    "favorites",
-    "favourites",
-    "favorite",
-    "favourite",
-    "favorite artists",
-    "favourite artists",
-    "albums i own",
-    "awesome",
-    "love",
-    "loved",
-    "spotify",
-    "check out",
-    "under 2000 listeners",
-    "my music",
-];
-
-/// The tag cloud of a period: every artist gives its plays to its top five tags (those tied to it at 20 or more) in
-/// proportion to how strongly each is tied to it. Most weight first, at most [limit].
-pub fn weigh_tags(artists: &[(i64, Vec<Tag>)], limit: usize) -> Vec<Tag> {
-    let mut order: Vec<String> = Vec::new();
-    let mut score: std::collections::HashMap<String, (f64, String)> = std::collections::HashMap::new();
-    for (plays, tags) in artists {
-        let mut used = 0;
-        for t in tags {
-            let k = t.name.to_lowercase();
-            if used == 5 {
-                break;
-            }
-            if IGNORED_TAGS.contains(&k.as_str()) || t.count < 20 {
-                continue;
-            }
-            used += 1;
-            let e = score.entry(k.clone()).or_insert_with(|| {
-                order.push(k.clone());
-                (0.0, t.name.clone())
-            });
-            e.0 += *plays as f64 * t.count as f64 / 100.0;
+/// The genres of a period with the listens each had, most first, at most [limit]: the sum over the hours of
+/// stats/user/{u}/genre-activity.
+pub fn parse_genres(reply: &Value, limit: usize) -> Vec<Tag> {
+    let mut sum: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for g in reply["payload"]["genre_activity"].as_array().into_iter().flatten() {
+        if let Some(n) = g.get("genre").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+            *sum.entry(n.to_string()).or_insert(0) += int(g.get("listen_count")).unwrap_or(0);
         }
     }
-    let mut out: Vec<Tag> = order
-        .iter()
-        .filter_map(|k| score.get(k))
-        .filter(|(s, _)| *s >= 1.0)
-        .map(|(s, n)| Tag { name: n.clone(), count: s.round() as i64 })
-        .collect();
-    out.sort_by(|a, b| b.count.cmp(&a.count));
+    let mut out: Vec<Tag> = sum.into_iter().filter(|(_, c)| *c > 0).map(|(name, count)| Tag { name, count }).collect();
+    out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     out.truncate(limit);
     out
 }
 
-// ───────────── asking Last.fm ─────────────
+// ───────────── asking ListenBrainz ─────────────
 
-/// Runs [f] again (after [wait_ms], then twice as long …) while Last.fm fails for a moment, up to [tries] times in
+/// Runs [f] again (after [wait_ms], then twice as long …) while ListenBrainz fails for a moment, up to [tries] times in
 /// all; [stop] gives up at once.
-pub fn retry<T>(mut f: impl FnMut() -> Result<T, FmError>, wait_ms: u64, tries: u32, stop: &dyn Fn() -> bool) -> Result<T, FmError> {
+pub fn retry<T>(mut f: impl FnMut() -> Result<T, LbError>, wait_ms: u64, tries: u32, stop: &dyn Fn() -> bool) -> Result<T, LbError> {
     let mut attempt = 1;
     loop {
         match f() {
@@ -470,306 +243,70 @@ pub fn retry<T>(mut f: impl FnMut() -> Result<T, FmError>, wait_ms: u64, tries: 
     }
 }
 
-/// Runs [f] for 0..[n], [workers] at a time, the results in order; the first failure stops the rest and is returned.
-pub fn par<T: Send>(n: usize, workers: usize, f: impl Fn(usize) -> Result<T, FmError> + Sync) -> Result<Vec<T>, FmError> {
-    let next = AtomicUsize::new(0);
-    let failed = AtomicBool::new(false);
-    let out: Mutex<Vec<Option<T>>> = Mutex::new((0..n).map(|_| None).collect());
-    let err: Mutex<Option<FmError>> = Mutex::new(None);
-    std::thread::scope(|s| {
-        for _ in 0..workers.min(n.max(1)) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::SeqCst);
-                if i >= n || failed.load(Ordering::SeqCst) {
-                    break;
-                }
-                match f(i) {
-                    Ok(v) => out.lock().unwrap()[i] = Some(v),
-                    Err(e) => {
-                        failed.store(true, Ordering::SeqCst);
-                        err.lock().unwrap().get_or_insert(e);
-                    }
-                }
-            });
-        }
-    });
-    if let Some(e) = err.into_inner().unwrap() {
-        return Err(e);
-    }
-    Ok(out.into_inner().unwrap().into_iter().flatten().collect())
-}
-
-/// At most [n] holders at a time.
-struct Gate {
-    free: Mutex<usize>,
-    cv: Condvar,
-}
-
-impl Gate {
-    fn new(n: usize) -> Gate {
-        Gate { free: Mutex::new(n), cv: Condvar::new() }
-    }
-    fn run<T>(&self, f: impl FnOnce() -> T) -> T {
-        let mut g = self.free.lock().unwrap();
-        while *g == 0 {
-            g = self.cv.wait(g).unwrap();
-        }
-        *g -= 1;
-        drop(g);
-        let r = f();
-        *self.free.lock().unwrap() += 1;
-        self.cv.notify_one();
-        r
-    }
-}
-
-/// The user's charts and counts, asked for on the calling thread.
+/// The user's statistics, asked for on the calling thread.
 pub struct Client {
-    pub base: String,
-    pub keys: Keys,
+    pub conn: Conn,
     pub user: String,
 }
 
 impl Client {
-    fn get(&self, method: &str, mut p: Vec<(String, String)>, secs: u32) -> Result<Value, FmError> {
-        p.insert(0, ("user".into(), self.user.clone()));
-        lastfm::call_for(&self.base, &self.keys, method, p, false, false, secs)
+    pub(crate) fn stats(&self, what: &str, range: &str, extra: &[(&str, String)]) -> Result<Value, LbError> {
+        let mut q = vec![("range", range.to_string())];
+        q.extend(extra.iter().cloned());
+        self.conn.get_for(&format!("stats/user/{}/{what}", super::listenbrainz::segment(&self.user)), &q, 30)
     }
 
-    /// The [limit] most played of a named period, and how many there are in all.
-    pub fn top_chart(&self, kind: &str, span: &Span, limit: usize) -> Result<(Vec<ChartRow>, i64), FmError> {
-        let p = vec![("period".into(), span.api_name().into()), ("limit".into(), limit.to_string())];
-        let j = self.get(method(kind, false), p, 30)?;
-        let rows = parse_chart(kind, &j);
-        let total = parse_total(kind, &j).unwrap_or(rows.len() as i64);
+    /// The [limit] most played of a range, and how many there are in all.
+    pub fn top_chart(&self, kind: &str, range: &str, limit: usize) -> Result<(Vec<ChartRow>, i64), LbError> {
+        let j = self.stats(shape(kind).0, range, &[("count", limit.min(1000).to_string())])?;
+        let (rows, total) = parse_chart(kind, &j);
+        let total = total.unwrap_or(rows.len() as i64);
         Ok((rows, total))
     }
 
-    /// Everything played between [from] and [to], most played first (Last.fm cuts it at [WEEKLY_CAP]).
-    pub fn range_chart(&self, kind: &str, from: i64, to: i64) -> Result<Vec<ChartRow>, FmError> {
-        let p = vec![("from".into(), from.to_string()), ("to".into(), to.to_string())];
-        Ok(parse_chart(kind, &self.get(method(kind, true), p, 45)?))
-    }
-
-    /// Everything played between [from] and [to], however much: a range with more than the cap is asked for in
-    /// halves (and those in halves …), three requests at a time, and the parts added up; one that would take more
-    /// than 400 requests fails.
-    pub fn full_chart(&self, kind: &str, from: i64, to: i64) -> Result<Vec<ChartRow>, FmError> {
-        let gate = Gate::new(3);
-        let asked = AtomicUsize::new(0);
-        let pieces = Mutex::new(Vec::new());
-        self.part(kind, from, to, &gate, &asked, &pieces)?;
-        Ok(merge(kind, pieces.into_inner().unwrap()))
-    }
-
-    fn part(&self, kind: &str, a: i64, b: i64, gate: &Gate, asked: &AtomicUsize, pieces: &Mutex<Vec<Vec<ChartRow>>>) -> Result<(), FmError> {
-        if asked.fetch_add(1, Ordering::SeqCst) >= 400 {
-            return Err(FmError::new(-4, "Too many requests for this range"));
-        }
-        let rows = gate.run(|| {
-            let p = vec![("from".into(), a.to_string()), ("to".into(), b.to_string())];
-            self.get(method(kind, true), p, 60).map(|j| parse_chart(kind, &j))
-        })?;
-        if rows.len() < WEEKLY_CAP || b - a <= 86400 {
-            pieces.lock().unwrap().push(rows);
-            return Ok(());
-        }
-        let mid = a + (b - a) / 2;
-        std::thread::scope(|s| {
-            let h = s.spawn(|| self.part(kind, a, mid, gate, asked, pieces));
-            let r = self.part(kind, mid, b, gate, asked, pieces);
-            h.join().unwrap_or_else(|_| Err(FmError::new(-1, "Failed"))).and(r)
-        })
-    }
-
-    /// How many scrobbles fall between [from] and [to] (a page of one, and its total).
-    pub fn scrobbles_in(&self, from: i64, to: i64) -> Result<i64, FmError> {
-        let p = vec![("from".into(), from.to_string()), ("to".into(), to.to_string()), ("limit".into(), "1".into())];
-        let j = self.get("user.getRecentTracks", p, 30)?;
-        Ok(int(j["recenttracks"]["@attr"].get("total")).unwrap_or(0))
-    }
-
-    /// When the account was made (for all time).
-    pub fn registered(&self) -> Option<i64> {
-        let j = self.get("user.getInfo", vec![], 15).ok()?;
-        lastfm::user_stats(&j["user"], 0)["registered"].as_i64()
-    }
-
-    /// The top chart of the span: a named period from Last.fm's own list, a custom range from everything in it.
-    /// Compared with the period before when there is one (a failed comparison only means no arrows).
-    pub fn chart(&self, kind: &str, span: &Span, now: i64) -> Result<ChartData, FmError> {
-        let (mut rows, unique) = if span.is_custom() {
-            let (s, e) = span.range(now, None);
-            let mut all = self.full_chart(kind, s, e)?;
-            let n = all.len() as i64;
-            all.truncate(100);
-            (all, n)
-        } else {
-            self.top_chart(kind, span, 100)?
-        };
-        let mut compared = false;
-        if let (Some((a, b)), false) = (span.previous(now), rows.is_empty()) {
-            match self.range_chart(kind, a, b) {
-                Ok(prev) if !prev.is_empty() => {
-                    rows = compare(kind, rows, &prev, prev.len() >= WEEKLY_CAP);
+    /// The chart of the span, compared with the period before when ListenBrainz has one (a failed comparison only means
+    /// no arrows).
+    pub fn chart(&self, kind: &str, span: &Span, now: i64) -> Result<ChartData, LbError> {
+        let (mut rows, unique) = self.top_chart(kind, span.range(), TOP)?;
+        let (mut compared, mut previous_unique) = (false, None);
+        if let (Some(before), false) = (span.previous(), rows.is_empty()) {
+            match self.top_chart(kind, before, TOP) {
+                Ok((prev, total)) if !prev.is_empty() => {
+                    rows = compare(kind, rows, &prev, total as usize > prev.len());
                     compared = true;
+                    previous_unique = Some(total);
                 }
                 Ok(_) => {}
-                Err(e) => eprintln!("Last.fm: no comparison for {kind}: {e}"),
+                Err(e) => eprintln!("ListenBrainz: no comparison for {kind}: {e}"),
             }
         }
-        Ok(ChartData { rows, at: now * 1000, compared, unique: Some(unique), previous_unique: None })
+        Ok(ChartData { rows, at: now * 1000, compared, unique: Some(unique), previous_unique })
     }
 
-    /// Scrobbles per slice of [span], three slices at a time; with [both] the matching slices of the period before
-    /// too, else just its total.
-    pub fn graph(&self, span: &Span, now: i64, since: Option<i64>, both: bool) -> Result<Graph, FmError> {
-        let since = if span.period == "overall" && since.is_none() { self.registered() } else { since };
-        let slices = span.slices(now, since);
-        let back = if both { span.previous_slices(now, since) } else { None };
-        let all: Vec<(i64, i64)> = slices.iter().chain(back.iter().flatten()).copied().collect();
-        let counts = par(all.len(), 3, |i| self.scrobbles_in(all[i].0, all[i].1))?;
-        let (here, before) = counts.split_at(slices.len());
-        let previous_total = match back {
-            Some(_) => Some(before.iter().sum()),
-            None => span.previous(now).and_then(|(a, b)| {
-                self.scrobbles_in(a, b).map_err(|e| eprintln!("Last.fm: no count for the period before: {e}")).ok()
-            }),
-        };
-        Ok(Graph {
-            bars: slices.iter().zip(here).map(|(&(a, b), &n)| (a, b, n)).collect(),
-            at: now * 1000,
-            previous_total,
-            previous: back.map(|_| before.to_vec()),
-        })
+    /// The listening activity of a range: its slices.
+    pub fn activity(&self, range: &str) -> Result<Vec<(i64, i64, i64)>, LbError> {
+        Ok(parse_activity(&self.stats("listening-activity", range, &[])?))
     }
 
-    /// The whole chart of a named period, not just the top: a thousand to a page, up to 40 pages, the pages after the
-    /// first three at a time.
-    pub fn top_chart_all(&self, kind: &str, span: &Span) -> Result<Vec<ChartRow>, FmError> {
-        let page = |n: usize| {
-            let p = vec![("period".into(), span.api_name().into()), ("limit".into(), WEEKLY_CAP.to_string()), ("page".into(), n.to_string())];
-            self.get(method(kind, false), p, 60)
-        };
-        let first = page(1)?;
-        let pages = int(first.get(format!("top{}s", item(kind))).and_then(|b| b.get("@attr")).and_then(|a| a.get("totalPages")))
-            .unwrap_or(1)
-            .clamp(1, 40) as usize;
-        let rest = par(pages - 1, 3, |i| page(i + 2).map(|j| parse_chart(kind, &j)))?;
-        let mut rows = parse_chart(kind, &first);
-        rows.extend(rest.into_iter().flatten());
-        Ok(rows)
-    }
-
-    /// The scrobble made first between [from] and [to] (the last page of a page-size-one listing, which is newest
-    /// first); [total] is how many there are, when known.
-    pub fn first_scrobble(&self, from: i64, to: i64, total: Option<i64>) -> Result<Option<FmEntry>, FmError> {
-        let total = match total {
-            Some(t) => t,
-            None => self.scrobbles_in(from, to)?,
-        };
-        if total == 0 {
-            return Ok(None);
-        }
-        let p = vec![
-            ("from".into(), from.to_string()),
-            ("to".into(), to.to_string()),
-            ("limit".into(), "1".into()),
-            ("page".into(), total.to_string()),
-        ];
-        let j = self.get("user.getRecentTracks", p, 30)?;
-        Ok(maps(j["recenttracks"].get("track")).into_iter().map(lastfm::recent_entry).find(|e| !e.now_playing))
-    }
-
-    /// How many tracks were loved between [from] and [to]: the loved tracks come newest first, so pages are read until
-    /// past [from]; for all time the total Last.fm states.
-    pub fn loved_between(&self, from: i64, to: i64, all: bool) -> Result<i64, FmError> {
-        let mut n = 0;
-        for page in 1..=25 {
-            let j = self.get("user.getLovedTracks", vec![("limit".into(), "200".into()), ("page".into(), page.to_string())], 30)?;
-            let b = &j["lovedtracks"];
-            let tracks = maps(b.get("track"));
-            if all {
-                return Ok(int(b["@attr"].get("total")).unwrap_or(tracks.len() as i64));
-            }
-            let mut past = false;
-            for t in &tracks {
-                let at = int(t.get("date").and_then(|d| d.get("uts"))).unwrap_or(0);
-                if at < from {
-                    past = true;
-                    break;
+    /// The listens per slice of [span], with the total of the period before (and its slices, when they match).
+    pub fn graph(&self, span: &Span, now: i64) -> Result<Graph, LbError> {
+        let bars = self.activity(span.range())?;
+        let (mut previous_total, mut previous) = (None, None);
+        if let Some(before) = span.previous() {
+            match self.activity(before) {
+                Ok(p) => {
+                    previous_total = Some(p.iter().map(|b| b.2).sum());
+                    previous = Some(p.iter().map(|b| b.2).collect::<Vec<_>>()).filter(|p| p.len() == bars.len());
                 }
-                if at < to {
-                    n += 1;
-                }
-            }
-            if past || page >= int(b["@attr"].get("totalPages")).unwrap_or(1) {
-                break;
+                Err(e) => eprintln!("ListenBrainz: no count for the period before: {e}"),
             }
         }
-        Ok(n)
+        Ok(Graph { bars, at: now * 1000, previous_total, previous })
     }
 
-    /// How long a track is on average: the plays-weighted mean of the lengths Last.fm knows of the top 200 of all time.
-    pub fn average_track_seconds(&self) -> Result<Option<f64>, FmError> {
-        let p = vec![("period".into(), "overall".into()), ("limit".into(), "200".into())];
-        let j = self.get("user.getTopTracks", p, 30)?;
-        let (mut plays, mut secs) = (0i64, 0.0);
-        for t in maps(j["toptracks"].get("track")) {
-            let (d, n) = (int(t.get("duration")).unwrap_or(0), int(t.get("playcount")).unwrap_or(0));
-            if d > 0 && n > 0 {
-                plays += n;
-                secs += (d * n) as f64;
-            }
-        }
-        Ok(if plays == 0 { None } else { Some(secs / plays as f64) })
-    }
-
-    /// Reads every scrobble between [start] and [end], 200 to a page and three pages at a time, and counts when they were
-    /// made. [progress] hears the pages done of how many; [cancelled] stops it (it then fails with -3).
-    pub fn scan(&self, start: i64, end: i64, progress: &(dyn Fn(usize, usize) + Sync), cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Scan, FmError> {
-        let b = Mutex::new(ScanBuilder::default());
-        let read = |n: usize| -> Result<i64, FmError> {
-            let p = vec![
-                ("from".into(), start.to_string()),
-                ("to".into(), end.to_string()),
-                ("limit".into(), "200".into()),
-                ("page".into(), n.to_string()),
-            ];
-            let j = retry(|| self.get("user.getRecentTracks", p.clone(), 30), 2000, 5, cancelled)?;
-            let mut g = b.lock().unwrap();
-            for t in maps(j["recenttracks"].get("track")) {
-                if t.get("@attr").and_then(|a| a.get("nowplaying")).and_then(Value::as_str) == Some("true") {
-                    continue;
-                }
-                if let Some(ts) = int(t.get("date").and_then(|d| d.get("uts"))) {
-                    g.add(ts);
-                }
-            }
-            Ok(int(j["recenttracks"]["@attr"].get("totalPages")).unwrap_or(1).max(1))
-        };
-        let pages = read(1)? as usize;
-        let done = AtomicUsize::new(1);
-        progress(1, pages);
-        par(pages - 1, 3, |i| {
-            if cancelled() {
-                return Err(FmError::new(-3, "Cancelled"));
-            }
-            read(i + 2)?;
-            progress(done.fetch_add(1, Ordering::SeqCst) + 1, pages);
-            Ok(())
-        })?;
-        if cancelled() {
-            return Err(FmError::new(-3, "Cancelled"));
-        }
-        Ok(b.into_inner().unwrap().build(super::model::now_ms()))
-    }
-
-    /// The tags of an artist, each with how strongly it is tied to it.
-    pub fn artist_tags(&self, artist: &str) -> Result<Vec<Tag>, FmError> {
-        let p = vec![("artist".into(), artist.into()), ("autocorrect".into(), "1".into())];
-        let j = lastfm::call_for(&self.base, &self.keys, "artist.getTopTags", p, false, false, 20)?;
-        Ok(parse_top_tags(&j))
+    /// The genres of the music played in the span, with the listens of each.
+    pub fn genres(&self, span: &Span) -> Result<Vec<Tag>, LbError> {
+        Ok(parse_genres(&self.stats("genre-activity", span.range(), &[])?, 40))
     }
 }
 
@@ -783,105 +320,65 @@ mod tests {
     }
 
     #[test]
-    fn periods_have_their_slices() {
-        let now = mk(2026, 10, 16) + 15 * 3600;
-        let n = |p: &str| Span::new(p, "", "").slices(now, None);
-        assert_eq!(n("week").len(), 7);
-        assert_eq!(n("month").len(), 10);
-        assert_eq!(n("quarter").len(), 13);
-        assert_eq!(n("half").len(), 13);
-        // the last slice runs to the end of today, the slices follow one another
-        let w = n("week");
-        assert_eq!(w[6].1, mk(2026, 10, 17));
-        assert!(w.windows(2).all(|p| p[0].1 == p[1].0));
-        // a year: 13 calendar months, the first and last cut to it
-        let y = n("year");
-        assert_eq!(y.len(), 13);
-        assert_eq!(y[0].0, mk(2025, 10, 17));
-        assert_eq!(y[12], (mk(2026, 10, 1), mk(2026, 10, 17)));
-        // all time from the account's year, at most 15
-        let o = Span::new("overall", "", "").slices(now, Some(mk(2019, 5, 2)));
-        assert_eq!(o.len(), 8);
-        assert_eq!(o[0].0, mk(2019, 1, 1));
-        assert_eq!(Span::new("overall", "", "").slices(now, Some(mk(1990, 1, 1))).len(), 15);
+    fn periods_map_to_listenbrainz_ranges() {
+        assert_eq!(Span::new("week").range(), "this_week");
+        assert_eq!(Span::new("week").previous(), Some("week"));
+        assert_eq!(Span::new("last_year").range(), "year");
+        assert_eq!(Span::new("last_year").previous(), None);
+        assert_eq!(Span::new("overall").range(), "all_time");
+        // what the Last.fm version offered and this one does not
+        for gone in ["quarter", "half", "custom", ""] {
+            assert_eq!(Span::new(gone).period, "month");
+        }
     }
 
     #[test]
-    fn custom_ranges_pick_their_slices() {
-        let c = |f: &str, t: &str| Span::new("custom", f, t);
-        assert_eq!(c("2026-10-01", "2026-10-14").slices(0, None).len(), 14);
-        let s = c("2026-07-01", "2026-09-30").slices(0, None); // 92 days, 8 a bar
-        assert_eq!(s.len(), 12);
-        assert_eq!(s[11].1, mk(2026, 10, 1));
-        let m = c("2026-01-15", "2026-10-14").slices(0, None);
-        assert_eq!(m.len(), 10);
-        assert_eq!(m[0], (mk(2026, 1, 15), mk(2026, 2, 1)));
-        assert_eq!(c("2023-02-01", "2026-01-31").slices(0, None).len(), 13);
-        assert_eq!(c("2001-01-01", "2026-12-31").slices(0, None).len(), 15);
-        let k = c("2026-10-01", "2026-10-14");
-        assert_eq!(k.key(), "custom:2026-10-01:2026-10-14");
-        assert_eq!(k.range(0, None), (mk(2026, 10, 1), mk(2026, 10, 15)));
-        assert_eq!(k.previous(0), Some((mk(2026, 9, 17), mk(2026, 10, 1))));
-        assert_eq!(Span::new("custom", "2026-10-01", ""), Span::new("month", "", ""));
+    fn charts_read_compare_and_count() {
+        let reply = json!({"payload": {"offset": 0, "total_recording_count": 250, "recordings": [
+            {"track_name": "One", "artist_name": "A", "listen_count": 9, "caa_id": 5, "caa_release_mbid": "m"},
+            {"track_name": "", "artist_name": "A", "listen_count": 1},
+            {"track_name": "Two", "artist_name": "B", "listen_count": 4}]}});
+        let (rows, total) = parse_chart("tracks", &reply);
+        assert_eq!((rows.len(), total), (2, Some(250)));
+        assert_eq!((rows[1].rank, rows[1].artist.as_str(), rows[0].image.is_some(), rows[1].image.is_none()), (2, "B", true, true));
+        let (artists, _) = parse_chart("artists", &json!({"payload": {"offset": 100, "artists": [{"artist_name": "X", "listen_count": 3}]}}));
+        assert_eq!((artists[0].rank, artists[0].artist.as_str()), (101, ""));
+
+        let before = vec![row(1, "Two", "B", 8), row(2, "Gone", "C", 5)];
+        let now = compare("tracks", rows.clone(), &before, false);
+        assert_eq!((now[0].is_new, now[0].change), (true, None));
+        assert_eq!((now[1].is_new, now[1].change), (false, Some(-1)));
+        let cut = compare("tracks", rows, &before, true);
+        assert_eq!((cut[0].is_new, cut[0].change), (false, None));
     }
 
     #[test]
-    fn the_period_before_has_matching_slices() {
-        let now = mk(2026, 10, 16) + 3600;
-        let w = Span::new("week", "", "");
-        let b = w.previous_slices(now, None).unwrap();
-        assert_eq!(b[0].0, mk(2026, 10, 3));
-        assert_eq!(b[6].1, mk(2026, 10, 10));
-        let y = Span::new("year", "", "").previous_slices(now, None).unwrap();
-        assert_eq!(y[12], (mk(2025, 10, 1), mk(2025, 10, 17)));
-        assert!(Span::new("overall", "", "").previous_slices(now, None).is_none());
+    fn activity_slices_are_calendar_days_and_end_where_the_next_starts() {
+        let r = json!({"payload": {"listening_activity": [
+            {"from_ts": 1704067200, "to_ts": 1706745599, "listen_count": 7, "time_range": "January 2024"},
+            {"from_ts": 1706745600, "to_ts": 1709251199, "listen_count": 3, "time_range": "February 2024"}]}});
+        let bars = parse_activity(&r);
+        assert_eq!(bars.iter().map(|b| b.2).collect::<Vec<_>>(), vec![7, 3]);
+        assert_eq!(bars[0].1, bars[1].0);
+        let total: i64 = bars.iter().map(|b| b.2).sum();
+        assert_eq!(Graph { bars, ..Default::default() }.total(), total);
     }
 
     #[test]
-    fn charts_read_compare_and_merge() {
-        let j = json!({"toptracks": {"track": [
-            {"name": "A", "artist": {"name": "X"}, "playcount": "9", "@attr": {"rank": "1"}},
-            {"name": "B", "artist": {"#text": "Y"}, "playcount": "4", "@attr": {"rank": "2"}}
-        ], "@attr": {"total": "120"}}});
-        let rows = parse_chart("tracks", &j);
-        assert_eq!(rows[1], row(2, "B", "Y", 4));
-        assert_eq!(parse_total("tracks", &j), Some(120));
-        let one = json!({"weeklyartistchart": {"artist": {"name": "Solo", "playcount": "3"}}});
-        assert_eq!(parse_chart("artists", &one), vec![row(1, "Solo", "", 3)]);
-
-        let prev = vec![row(1, "B", "Y", 9), row(2, "C", "Z", 1)];
-        let c = compare("tracks", rows.clone(), &prev, false);
-        assert!(c[0].is_new && c[0].change.is_none());
-        assert_eq!(c[1].change, Some(-1));
-        let t = compare("tracks", rows, &prev, true);
-        assert!(!t[0].is_new && t[0].change.is_none());
-
-        let m = merge("artists", vec![vec![row(1, "x", "", 2), row(2, "Y", "", 1)], vec![row(1, "y", "", 5)]]);
-        assert_eq!(m, vec![row(1, "Y", "", 6), row(2, "x", "", 2)]);
+    fn genres_are_summed_over_the_hours() {
+        let r = json!({"payload": {"genre_activity": [
+            {"genre": "rock", "hour": 1, "listen_count": 5}, {"genre": "rock", "hour": 2, "listen_count": 6},
+            {"genre": "ambient", "hour": 3, "listen_count": 20}, {"genre": "pop", "hour": 3, "listen_count": 0}]}});
+        let t = parse_genres(&r, 10);
+        assert_eq!(t, vec![Tag { name: "ambient".into(), count: 20 }, Tag { name: "rock".into(), count: 11 }]);
+        assert_eq!(parse_genres(&r, 1).len(), 1);
     }
 
     #[test]
-    fn tags_are_weighed_by_plays() {
-        let t = |n: &str, c: i64| Tag { name: n.into(), count: c };
-        let w = weigh_tags(
-            &[
-                (100, vec![t("seen live", 100), t("Rock", 100), t("indie", 50), t("weak", 10)]),
-                (10, vec![t("rock", 100), t("Pop", 100)]),
-            ],
-            40,
-        );
-        assert_eq!(w, vec![t("Rock", 110), t("indie", 50), t("Pop", 10)]);
-        let j = json!({"toptags": {"tag": [{"name": "rock", "count": 100}, {"name": "", "count": 3}]}});
-        assert_eq!(parse_top_tags(&j), vec![t("rock", 100)]);
-    }
-
-    #[test]
-    fn work_runs_in_parallel_and_stops_on_failure() {
-        assert_eq!(par(5, 3, |i| Ok(i * 2)).unwrap(), vec![0, 2, 4, 6, 8]);
-        assert_eq!(par(5, 3, |i| if i == 2 { Err(FmError::new(6, "no")) } else { Ok(i) }).unwrap_err().code, 6);
+    fn momentary_failures_are_retried_and_the_others_are_not() {
         let mut n = 0;
-        let r: Result<(), FmError> = retry(|| { n += 1; Err(FmError::new(11, "busy")) }, 1, 3, &|| false);
-        assert!(r.is_err());
-        assert_eq!(n, 3);
+        let r = retry(|| { n += 1; if n < 3 { Err(LbError::new(429, "slow down")) } else { Ok(n) } }, 1, 5, &|| false);
+        assert_eq!(r.unwrap(), 3);
+        assert_eq!(retry(|| Err::<(), _>(LbError::new(401, "no")), 1, 5, &|| false).unwrap_err().code, 401);
     }
 }

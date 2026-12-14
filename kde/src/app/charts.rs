@@ -1,21 +1,62 @@
-// The Charts page, as the Flutter version's ChartsController: which view and period (or custom range) are shown, and
-// what Last.fm said for each. The charts, the scrobble graph and the tag cloud are fetched apart, so a slow or failed one
-// never holds up the others; every answer is kept (also on disk, in the files the Flutter version reads) and fetched again
-// once it is older than ten minutes.
+// The Charts page: which view and period are shown, and what ListenBrainz said for each. The charts, the listening graph,
+// the genre cloud and each part of the Insights view are fetched apart, so a slow or failed one never holds up the
+// others; every answer is kept (also on disk) and fetched again once it is older than ten minutes.
 use super::App;
 use crate::core::charts::{self, ChartData, Client, Graph, Span, Tag};
-use crate::core::lastfm::FmEntry;
-use crate::core::model::now_ms;
+use crate::core::insights::{self, Country, Evolution, GenreHours, Week, YearInMusic};
+use crate::core::listenbrainz::{LbEntry, LbError};
+use crate::core::model::{local_date, now_ms};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 const MAX_AGE_MS: i64 = 10 * 60 * 1000;
-const TAGS_AGE_MS: i64 = 30 * 24 * 3600 * 1000;
+/// What the Insights view is made of, in the order it is fetched.
+const PARTS: [&str; 6] = ["week", "genres", "evolution", "era", "map", "year"];
 
-/// An artist's tags (lower-cased name → when they were read, the top eight); the same for every account.
-pub type ArtistTags = Arc<Mutex<HashMap<String, (i64, Vec<Tag>)>>>;
+/// Something fetched and when (ms).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part<T> {
+    pub at: i64,
+    pub v: T,
+}
+
+/// The parts of the Insights view of one period; what is None has not been read.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Insights {
+    pub week: Option<Part<Week>>,
+    pub genres: Option<Part<Vec<GenreHours>>>,
+    pub evolution: Option<Part<Evolution>>,
+    pub era: Option<Part<Vec<(i64, i64)>>>,
+    pub map: Option<Part<Vec<Country>>>,
+    /// None for a period that is not a year; Some(None) when ListenBrainz has made no Year in Music of it.
+    pub year: Option<Part<Option<YearInMusic>>>,
+}
+
+impl Insights {
+    fn at(&self, part: &str) -> Option<i64> {
+        match part {
+            "week" => self.week.as_ref().map(|p| p.at),
+            "genres" => self.genres.as_ref().map(|p| p.at),
+            "evolution" => self.evolution.as_ref().map(|p| p.at),
+            "era" => self.era.as_ref().map(|p| p.at),
+            "map" => self.map.as_ref().map(|p| p.at),
+            _ => self.year.as_ref().map(|p| p.at),
+        }
+    }
+}
+
+/// What a part came back as.
+enum Fetched {
+    Week(Week),
+    Genres(Vec<GenreHours>),
+    Evolution(Evolution),
+    Era(Vec<(i64, i64)>),
+    Map(Vec<Country>),
+    Year(Option<YearInMusic>),
+}
 
 #[derive(Default)]
 pub struct ChartsState {
@@ -24,34 +65,18 @@ pub struct ChartsState {
     read: bool,
     charts: HashMap<String, ChartData>,
     graphs: HashMap<String, Graph>,
-    tags: HashMap<String, (i64, Vec<Tag>)>,
-    pub artist_tags: ArtistTags,
-    /// What is being fetched ("chart:artists:month", "graph:month", "tags:month") and what failed, by the same keys.
+    genres: HashMap<String, (i64, Vec<Tag>)>,
+    insights: HashMap<String, Insights>,
+    /// What is being fetched ("chart:artists:month", "graph:month", "genres:month", "insights:week:month") and what
+    /// failed, by the same keys.
     busy: HashSet<String>,
     errors: HashMap<String, String>,
-    /// The artists' tags read of how many, while the cloud is made.
-    tags_done: usize,
-    tags_of: usize,
     /// The rows of a chart with what the library has for them, made once per chart and state of the library.
     local: HashMap<String, (u64, i64, Value)>,
 }
 
 fn fresh(at: Option<i64>) -> bool {
     at.is_some_and(|at| now_ms() - at < MAX_AGE_MS)
-}
-
-/// An artist's tags, from what was read in the last month or else from Last.fm (tried twice).
-pub fn tags_of(c: &Client, cache: &ArtistTags, artist: &str) -> Result<Vec<Tag>, crate::core::lastfm::FmError> {
-    let key = artist.to_lowercase();
-    if let Some((at, t)) = cache.lock().unwrap().get(&key) {
-        if now_ms() - at < TAGS_AGE_MS {
-            return Ok(t.clone());
-        }
-    }
-    let mut t = charts::retry(|| c.artist_tags(artist), 1000, 2, &|| false)?;
-    t.truncate(8);
-    cache.lock().unwrap().insert(key, (now_ms(), t.clone()));
-    Ok(t)
 }
 
 /// Who a fetch hands its answer to: the UI thread, for the account it was made for.
@@ -62,12 +87,7 @@ struct Back {
 
 impl Back {
     /// Hands [r] to [keep] on the UI thread, unless the account changed meanwhile; a failure is shown under [busy].
-    fn end<T: Send + 'static>(
-        &self,
-        busy: String,
-        r: Result<T, crate::core::lastfm::FmError>,
-        keep: impl FnOnce(&mut App, T) + Send + 'static,
-    ) {
+    fn end<T: Send + 'static>(&self, busy: String, r: Result<T, LbError>, keep: impl FnOnce(&mut App, T) + Send + 'static) {
         let user = self.user.clone();
         (self.post)(Box::new(move |a: &mut App| {
             a.charts.busy.remove(&busy);
@@ -92,47 +112,48 @@ impl App {
     fn back(&self) -> Back {
         Back { post: self.post.clone(), user: self.charts.user.clone() }
     }
+    /// The view: all three charts, one of them, or the insights (stored as "report" by the Last.fm version).
     pub fn charts_mode(&self) -> String {
-        let m = self.lib.cfg_str("charts.mode", "all");
-        if ["all", "artists", "albums", "tracks", "report"].contains(&m.as_str()) { m } else { "all".into() }
-    }
-    pub fn charts_span(&self) -> Span {
-        Span::new(&self.lib.cfg_str("charts.period", "month"), &self.lib.cfg_str("charts.from", ""), &self.lib.cfg_str("charts.to", ""))
-    }
-    /// The charts the page needs: the three, or the one on the whole page; the artists also for the tag cloud.
-    fn charts_kinds(&self) -> Vec<&'static str> {
-        match self.charts_mode().as_str() {
-            "report" => vec![],
-            "all" => vec!["tracks", "albums", "artists"],
-            m => charts::KINDS.into_iter().filter(|k| *k == m || *k == "artists").collect(),
+        match self.lib.cfg_str("charts.mode", "all").as_str() {
+            "report" | "insights" => "insights".into(),
+            m @ ("all" | "artists" | "albums" | "tracks") => m.into(),
+            _ => "all".into(),
         }
     }
-    pub fn fm_client(&self) -> Client {
-        Client { base: App::fm_base().0, keys: self.fm_keys(), user: self.fm_user() }
+    pub fn charts_span(&self) -> Span {
+        Span::new(&self.lib.cfg_str("charts.period", "month"))
     }
-    fn fm_registered(&self) -> Option<i64> {
-        self.fm_stats.as_ref().and_then(|s| s["registered"].as_i64())
+    /// The charts the page needs: the three, or the one on the whole page.
+    fn charts_kinds(&self) -> Vec<&'static str> {
+        match self.charts_mode().as_str() {
+            "insights" => vec![],
+            "all" => vec!["tracks", "albums", "artists"],
+            m => charts::KINDS.into_iter().filter(|k| *k == m).collect(),
+        }
+    }
+    /// The MusicBrainz id of an artist among the charts read so far.
+    pub(super) fn charts_artist_mbid(&self, artist: &str) -> Option<String> {
+        let want = artist.to_lowercase();
+        self.charts
+            .charts
+            .iter()
+            .filter(|(k, _)| k.starts_with("artists:"))
+            .flat_map(|(_, d)| &d.rows)
+            .find(|r| r.name.to_lowercase() == want)
+            .and_then(|r| r.mbid.clone())
+    }
+    pub fn lb_client(&self) -> Client {
+        Client { conn: self.lb_conn(), user: self.lb_user() }
     }
 
     /// Another account (or none) than the one the cache is for: forget it, and read what the disk has for this one.
     fn charts_check_user(&mut self) {
-        let u = self.fm_user();
+        let u = self.lb_user();
         if self.charts.read && self.charts.user == u {
             return;
         }
-        let tags = self.charts.artist_tags.clone();
-        let first = !self.charts.read;
-        self.charts = ChartsState { user: u.clone(), read: true, artist_tags: tags, ..Default::default() };
-        if first {
-            if let Some(Value::Object(m)) = self.lib.store.read("lastfm_artist_tags") {
-                let mut t = self.charts.artist_tags.lock().unwrap();
-                for (k, v) in m {
-                    let list: Vec<Tag> = serde_json::from_value(v["tags"].clone()).unwrap_or_default();
-                    t.entry(k).or_insert((v["at"].as_i64().unwrap_or(0), list));
-                }
-            }
-        }
-        let Some(j) = self.lib.store.read("lastfm_charts") else { return };
+        self.charts = ChartsState { user: u.clone(), read: true, ..Default::default() };
+        let Some(j) = self.lib.store.read("listenbrainz_charts") else { return };
         if u.is_empty() || j["user"].as_str() != Some(u.as_str()) {
             return;
         }
@@ -147,40 +168,28 @@ impl App {
                 ch.graphs.insert(k.clone(), g);
             }
         }
-        for (k, v) in j["tags"].as_object().into_iter().flatten() {
+        for (k, v) in j["genres"].as_object().into_iter().flatten() {
             let list: Vec<Tag> = serde_json::from_value(v["list"].clone()).unwrap_or_default();
-            ch.tags.insert(k.clone(), (v["at"].as_i64().unwrap_or(0), list));
+            ch.genres.insert(k.clone(), (v["at"].as_i64().unwrap_or(0), list));
+        }
+        for (k, v) in j["insights"].as_object().into_iter().flatten() {
+            if let Ok(i) = serde_json::from_value(v.clone()) {
+                ch.insights.insert(k.clone(), i);
+            }
         }
     }
 
-    /// Saves the charts, graphs and clouds (keeping the last 12 custom ranges of each) and the artists' tags.
+    /// Saves everything the page shows.
     pub(super) fn charts_save(&mut self) {
-        fn trim<T>(m: &mut HashMap<String, T>, at: impl Fn(&T) -> i64) {
-            let mut custom: Vec<(i64, String)> = m.iter().filter(|(k, _)| k.contains("custom:")).map(|(k, v)| (at(v), k.clone())).collect();
-            custom.sort();
-            for (_, k) in custom.iter().take(custom.len().saturating_sub(12)) {
-                m.remove(k);
-            }
-        }
-        let ch = &mut self.charts;
-        trim(&mut ch.charts, |d| d.at);
-        trim(&mut ch.graphs, |g| g.at);
-        trim(&mut ch.tags, |t| t.0);
+        let ch = &self.charts;
         let doc = json!({
             "user": ch.user,
             "charts": ch.charts,
             "graphs": ch.graphs,
-            "tags": ch.tags.iter().map(|(k, (at, list))| (k.clone(), json!({ "at": at, "list": list }))).collect::<serde_json::Map<_, _>>(),
+            "genres": ch.genres.iter().map(|(k, (at, list))| (k.clone(), json!({ "at": at, "list": list }))).collect::<serde_json::Map<_, _>>(),
+            "insights": ch.insights,
         });
-        self.lib.store.write("lastfm_charts", &doc);
-        let tags: serde_json::Map<String, Value> = ch
-            .artist_tags
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(k, (at, t))| (k.clone(), json!({ "at": at, "tags": t })))
-            .collect();
-        self.lib.store.write("lastfm_artist_tags", &Value::Object(tags));
+        self.lib.store.write("listenbrainz_charts", &doc);
     }
 
     /// Changes the view ([mode]) or the period (empty: as it is) and loads what that needs.
@@ -196,20 +205,9 @@ impl App {
         self.charts_load(false);
     }
 
-    /// Shows the days [from] to [to] ("2026-10-01"; either order).
-    pub fn charts_custom(&mut self, from: &str, to: &str) {
-        let (a, b) = if from <= to { (from, to) } else { (to, from) };
-        if charts::parse_ymd(a).is_none() || charts::parse_ymd(b).is_none() {
-            return;
-        }
-        self.cfg_set("charts.from", json!(a));
-        self.cfg_set("charts.to", json!(b));
-        self.charts_select("", "custom");
-    }
-
     /// Loads what the page shows that is missing or stale; [force] fetches it all again.
     pub fn charts_load(&mut self, force: bool) {
-        if !self.fm_connected() || self.fm_user().is_empty() {
+        if !self.lb_connected() {
             return;
         }
         self.charts_check_user();
@@ -217,11 +215,13 @@ impl App {
         for k in self.charts_kinds() {
             self.charts_fetch_chart(k, &span, force);
         }
-        if self.charts_mode() != "report" {
-            self.charts_fetch_graph(&span, force);
-            self.charts_fetch_tags(&span, force);
+        self.charts_fetch_graph(&span, force);
+        if self.charts_mode() == "insights" {
+            for p in PARTS {
+                self.charts_fetch_part(p, &span, force);
+            }
         } else {
-            self.report_load(force);
+            self.charts_fetch_genres(&span, force);
         }
     }
 
@@ -243,16 +243,12 @@ impl App {
         if !self.charts_begin(&busy) {
             return;
         }
-        let (c, span, app) = (self.fm_client(), span.clone(), self.back());
+        let (c, span, app) = (self.lb_client(), span.clone(), self.back());
         std::thread::spawn(move || {
             let now = now_ms() / 1000;
             let r = charts::retry(|| c.chart(kind, &span, now), 1000, 3, &|| false);
             app.end(busy, r, move |a, d| {
                 a.charts.charts.insert(key, d);
-                // the artists played most carry the tag cloud
-                if kind == "artists" && a.charts_mode() != "report" && a.charts_span() == span {
-                    a.charts_fetch_tags(&span, false);
-                }
             });
         });
     }
@@ -266,48 +262,88 @@ impl App {
         if !self.charts_begin(&busy) {
             return;
         }
-        let (c, span, since, app) = (self.fm_client(), span.clone(), self.fm_registered(), self.back());
+        let (c, span, app) = (self.lb_client(), span.clone(), self.back());
         std::thread::spawn(move || {
-            let r = charts::retry(|| c.graph(&span, now_ms() / 1000, since, false), 1000, 3, &|| false);
+            let r = charts::retry(|| c.graph(&span, now_ms() / 1000), 1000, 3, &|| false);
             app.end(busy, r, move |a, g| {
                 a.charts.graphs.insert(key, g);
             });
         });
     }
 
-    /// The cloud: the tags of the 30 artists played most in the period, each weighted by its plays. An artist's tags
-    /// are read once a month, three artists at a time. It waits for the artists' chart.
-    fn charts_fetch_tags(&mut self, span: &Span, force: bool) {
+    /// The cloud: the genres of the music played in the period, each with its listens.
+    fn charts_fetch_genres(&mut self, span: &Span, force: bool) {
         let key = span.key();
-        if !force && fresh(self.charts.tags.get(&key).map(|t| t.0)) {
+        if !force && fresh(self.charts.genres.get(&key).map(|t| t.0)) {
             return;
         }
-        let Some(rows) = self.charts.charts.get(&format!("artists:{key}")).map(|d| d.rows.clone()) else { return };
-        if rows.is_empty() || self.charts.busy.contains(&format!("chart:artists:{key}")) {
-            return;
-        }
-        let busy = format!("tags:{key}");
+        let busy = format!("genres:{key}");
         if !self.charts_begin(&busy) {
             return;
         }
-        let top: Vec<(i64, String)> = rows.into_iter().take(30).map(|r| (r.playcount, r.name)).collect();
-        self.charts.tags_done = 0;
-        self.charts.tags_of = top.len();
-        let (c, cache, app, post) = (self.fm_client(), self.charts.artist_tags.clone(), self.back(), self.post.clone());
+        let (c, span, app) = (self.lb_client(), span.clone(), self.back());
         std::thread::spawn(move || {
-            let done = AtomicUsize::new(0);
-            let r = charts::par(top.len(), 3, |i| {
-                let t = tags_of(&c, &cache, &top[i].1).map_err(|e| eprintln!("Last.fm: no tags for {}: {e}", top[i].1)).ok();
-                let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                post(Box::new(move |a: &mut App| {
-                    a.charts.tags_done = a.charts.tags_done.max(n);
-                    a.charts_rev += 1;
-                }));
-                Ok(t.map(|t| (top[i].0, t)))
-            });
-            let r = r.map(|w| charts::weigh_tags(&w.into_iter().flatten().collect::<Vec<_>>(), 40));
+            let r = charts::retry(|| c.genres(&span), 1000, 3, &|| false);
             app.end(busy, r, move |a, list| {
-                a.charts.tags.insert(key, (now_ms(), list));
+                a.charts.genres.insert(key, (now_ms(), list));
+            });
+        });
+    }
+
+    /// The calendar year ListenBrainz's Year in Music is asked for: this one or the last, for those periods; no other
+    /// period has one.
+    fn charts_year(span: &Span) -> Option<i64> {
+        let (y, ..) = local_date(now_ms());
+        match span.period.as_str() {
+            "year" => Some(y),
+            "last_year" => Some(y - 1),
+            _ => None,
+        }
+    }
+
+    fn charts_fetch_part(&mut self, part: &'static str, span: &Span, force: bool) {
+        let key = span.key();
+        let year = App::charts_year(span);
+        if part == "year" && year.is_none() {
+            return;
+        }
+        if !force && fresh(self.charts.insights.get(&key).and_then(|i| i.at(part))) {
+            return;
+        }
+        let busy = format!("insights:{part}:{key}");
+        if !self.charts_begin(&busy) {
+            return;
+        }
+        let (c, span, app) = (self.lb_client(), span.clone(), self.back());
+        std::thread::spawn(move || {
+            let r = charts::retry(
+                || match part {
+                    "week" => c.week(&span).map(Fetched::Week),
+                    "genres" => c.genre_hours(&span).map(Fetched::Genres),
+                    "evolution" => c.evolution(&span).map(Fetched::Evolution),
+                    "era" => c.era(&span).map(Fetched::Era),
+                    "map" => c.artist_map(&span).map(Fetched::Map),
+                    // a year ListenBrainz has not made one of is an answer, not a failure
+                    _ => match c.year_in_music(year.unwrap_or(0)) {
+                        Err(e) if e.code == 204 || e.code == 404 => Ok(Fetched::Year(None)),
+                        r => r.map(|y| Fetched::Year(Some(y))),
+                    },
+                },
+                1000,
+                3,
+                &|| false,
+            );
+            app.end(busy, r, move |a, f| {
+                let at = now_ms();
+                let i = a.charts.insights.entry(key).or_default();
+                match f {
+                    Fetched::Week(v) => i.week = Some(Part { at, v }),
+                    Fetched::Genres(v) => i.genres = Some(Part { at, v }),
+                    Fetched::Evolution(v) => i.evolution = Some(Part { at, v }),
+                    Fetched::Era(v) => i.era = Some(Part { at, v }),
+                    Fetched::Map(v) => i.map = Some(Part { at, v }),
+                    Fetched::Year(v) => i.year = Some(Part { at, v }),
+                }
             });
         });
     }
@@ -325,8 +361,8 @@ impl App {
         let mut rows: Vec<Value> = d.rows.iter().map(|r| json!(r)).collect();
         match kind {
             "tracks" => {
-                let entries: Vec<FmEntry> =
-                    d.rows.iter().map(|r| FmEntry { artist: r.artist.clone(), title: r.name.clone(), ..Default::default() }).collect();
+                let entries: Vec<LbEntry> =
+                    d.rows.iter().map(|r| LbEntry { artist: r.artist.clone(), title: r.name.clone(), ..Default::default() }).collect();
                 for (n, t) in lib.history_items(&entries) {
                     if let Some(t) = t {
                         rows[n]["track"] = json!(t);
@@ -354,9 +390,59 @@ impl App {
         v
     }
 
+    /// The Insights view: the parts read so far, each with whether it is loading and why it failed.
+    fn insights_json(&self, span: &Span) -> Value {
+        let sk = span.key();
+        let ch = &self.charts;
+        let i = ch.insights.get(&sk);
+        let state = |part: &str| (ch.busy.contains(&format!("insights:{part}:{sk}")), ch.errors.get(&format!("insights:{part}:{sk}")));
+        let (wl, we) = state("week");
+        let (gl, ge) = state("genres");
+        let (el, ee) = state("evolution");
+        let (rl, re) = state("era");
+        let (ml, me) = state("map");
+        let (yl, ye) = state("year");
+        let week = i.and_then(|i| i.week.as_ref()).map(|p| &p.v);
+        json!({
+            "label": span.label(),
+            "week": {
+                "cells": week.map(|w| &w.cells),
+                "weekdays": week.map(Week::weekdays),
+                "hours": week.map(Week::hours),
+                "total": week.map(Week::total),
+                "busiestWeekday": week.and_then(|w| insights::peak(&w.weekdays())),
+                "busiestHour": week.and_then(|w| insights::peak(&w.hours())),
+                "loading": wl, "error": we,
+            },
+            "genres": {
+                "list": i.and_then(|i| i.genres.as_ref()).map(|p| &p.v),
+                "loading": gl, "error": ge,
+            },
+            "evolution": {
+                "units": i.and_then(|i| i.evolution.as_ref()).map(|p| &p.v.units),
+                "series": i.and_then(|i| i.evolution.as_ref()).map(|p| p.v.series.iter().map(|(n, v)| json!({ "name": n, "values": v })).collect::<Vec<_>>()),
+                "loading": el, "error": ee,
+            },
+            "era": {
+                "years": i.and_then(|i| i.era.as_ref()).map(|p| &p.v),
+                "loading": rl, "error": re,
+            },
+            "map": {
+                "countries": i.and_then(|i| i.map.as_ref()).map(|p| &p.v),
+                "loading": ml, "error": me,
+            },
+            "year": {
+                "wanted": App::charts_year(span),
+                "data": i.and_then(|i| i.year.as_ref()).and_then(|p| p.v.as_ref()),
+                "known": i.is_some_and(|i| i.year.is_some()),
+                "loading": yl, "error": ye,
+            },
+        })
+    }
+
     /// What the Charts page shows (JSON), for the view and period chosen.
     pub fn charts_json(&mut self) -> Value {
-        if !self.fm_connected() {
+        if !self.lb_connected() {
             return json!({ "connected": false });
         }
         self.charts_check_user();
@@ -364,59 +450,55 @@ impl App {
         let sk = span.key();
         let mode = self.charts_mode();
         let mut kinds = serde_json::Map::new();
-        if mode != "report" {
-            for k in ["tracks", "albums", "artists"] {
-                if mode != "all" && mode != k {
-                    continue;
-                }
-                let key = format!("{k}:{sk}");
-                let rows = self.charts_rows(&key, k);
-                let d = self.charts.charts.get(&key);
-                kinds.insert(
-                    k.into(),
-                    json!({
-                        "rows": rows,
-                        "compared": d.is_some_and(|d| d.compared),
-                        "unique": d.and_then(|d| d.unique),
-                        "loading": self.charts.busy.contains(&format!("chart:{key}")),
-                        "error": self.charts.errors.get(&format!("chart:{key}")),
-                    }),
-                );
+        for k in charts::KINDS {
+            if mode == "insights" || (mode != "all" && mode != k) {
+                continue;
             }
+            let key = format!("{k}:{sk}");
+            let rows = self.charts_rows(&key, k);
+            let d = self.charts.charts.get(&key);
+            kinds.insert(
+                k.into(),
+                json!({
+                    "rows": rows,
+                    "compared": d.is_some_and(|d| d.compared),
+                    "unique": d.and_then(|d| d.unique),
+                    "loading": self.charts.busy.contains(&format!("chart:{key}")),
+                    "error": self.charts.errors.get(&format!("chart:{key}")),
+                }),
+            );
         }
-        let report = if mode == "report" { self.report_json() } else { Value::Null };
-        let busy = !self.charts.busy.is_empty() || report["loading"] == json!(true) || report["scanning"] == json!(true);
-        let g = self.charts.graphs.get(&sk);
-        let tags: Vec<Value> = self
-            .charts
-            .tags
+        let insights = if mode == "insights" { self.insights_json(&span) } else { Value::Null };
+        let ch = &self.charts;
+        let busy = !ch.busy.is_empty();
+        let g = ch.graphs.get(&sk);
+        let genres: Vec<Value> = ch
+            .genres
             .get(&sk)
             .map(|t| t.1.iter().take(30).map(|t| json!({ "name": t.name, "count": t.count, "genre": self.lib.genre_named(&t.name) })).collect())
             .unwrap_or_default();
-        let ch = &self.charts;
         json!({
             "connected": true,
-            "report": report,
-            "user": self.fm_user(),
+            "insights": insights,
+            "user": self.lb_user(),
             "mode": mode,
             "period": span.period,
-            "from": span.from.map(|_| self.lib.cfg_str("charts.from", "")),
-            "to": span.to.map(|_| self.lib.cfg_str("charts.to", "")),
-            "registered": self.fm_registered(),
+            "label": span.label(),
+            "before": span.previous().is_some(),
             "busy": busy,
             "kinds": kinds,
             "graph": {
                 "bars": g.map(|g| g.bars.iter().map(|b| json!({ "from": b.0, "to": b.1, "count": b.2 })).collect::<Vec<_>>()),
                 "total": g.map(|g| g.total()),
                 "previousTotal": g.and_then(|g| g.previous_total),
+                "previous": g.and_then(|g| g.previous.as_ref()),
                 "loading": ch.busy.contains(&format!("graph:{sk}")),
                 "error": ch.errors.get(&format!("graph:{sk}")),
             },
             "tags": {
-                "list": tags,
-                "loading": ch.busy.contains(&format!("tags:{sk}")),
-                "done": ch.tags_done,
-                "of": ch.tags_of,
+                "list": genres,
+                "loading": ch.busy.contains(&format!("genres:{sk}")),
+                "error": ch.errors.get(&format!("genres:{sk}")),
             },
         })
     }

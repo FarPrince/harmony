@@ -2,7 +2,7 @@ import QtQuick
 import Harmony
 
 // One place in a chart: the rank (with how far it moved), the picture, the name, a bar of its plays against the top
-// entry's, the plays, and the button for the Last.fm details. Clicking the row opens what the library has for it.
+// entry's, the plays, and the button for the ListenBrainz details. Clicking the row opens what the library has for it.
 Item {
     id: t
     property QtObject cs: Theme.lib
@@ -77,7 +77,7 @@ Item {
             }
         }
         Item { width: 4; height: 1 }
-        FmPicture {
+        LbPicture {
             anchors.verticalCenter: parent.verticalCenter
             cs: t.cs
             size: 38
@@ -132,7 +132,7 @@ Item {
             h: 32
             icon: Icons.infoOutline
             iconSize: 20
-            tip: "Last.fm details"
+            tip: "ListenBrainz details"
             onClicked: t.info()
         }
     }
