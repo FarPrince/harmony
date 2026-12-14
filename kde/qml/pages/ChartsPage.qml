@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Harmony
 
-// The Charts page, as the Flutter version's: your top tracks, albums and artists on Last.fm for a period or a range of
-// days, side by side or one on the whole page, how far each moved since the period before, the scrobbles over the
-// period as bars, and the tags of the music you played most.
+// The Charts page: your top tracks, albums and artists on ListenBrainz for one of its periods, side by side or one on
+// the whole page, how far each moved since the period before, the listens over the period as bars, the genres of the
+// music you played most, and the Insights view (when you listen, the era, where the artists are from …).
 Flickable {
     id: page
     property QtObject cs: Theme.lib
@@ -28,10 +28,13 @@ Flickable {
     property string returning: ""
 
     readonly property bool connected: st.connected === true
-    readonly property string spanKey: st.period === "custom" ? "custom:" + st.from + ":" + st.to : (st.period || "")
+    readonly property string spanKey: st.period || ""
     readonly property real cardH: Math.max(380, Math.min(640, (page.Window.height || 800) - 260))
-    readonly property var periods: [["week", "1 week"], ["month", "1 month"], ["quarter", "3 months"], ["half", "6 months"],
-                                    ["year", "1 year"], ["overall", "Overall"]]
+    readonly property var periods: [["week", "This week"], ["month", "This month"], ["year", "This year"],
+                                    ["last_week", "Last week"], ["last_month", "Last month"], ["last_year", "Last year"],
+                                    ["overall", "All time"]]
+    /// What a period is compared with, where ListenBrainz keeps that period too.
+    readonly property var before: ({ week: "last week", month: "last month", year: "last year" })
 
     function refresh() {
         const s = JSON.parse(Backend.chartsJson())
@@ -52,7 +55,7 @@ Flickable {
         target: Backend
         function onChartsRevChanged() { page.refresh() }
         function onRevChanged() { page.refresh() }
-        function onLastfmChanged() { Backend.chartsLoad(false); page.refresh() }
+        function onListenbrainzChanged() { Backend.chartsLoad(false); page.refresh() }
     }
     FadeThrough {
         id: contentFade
@@ -64,7 +67,7 @@ Flickable {
     FadeThrough {
         id: overviewFade
         target: overview
-        key: !page.connected ? "" : page.st.mode === "report" ? "none" : page.spanKey
+        key: !page.connected ? "" : page.st.mode === "insights" ? "none" : page.spanKey
         onSwap: page.oview = page.st
     }
 
@@ -73,7 +76,7 @@ Flickable {
         Backend.chartsSelect(mode, period)
     }
     function details(kind, row) {
-        Nav.fmDetails(kind === "artists" ? row.name : row.artist, kind === "tracks" ? row.name : "", kind === "albums" ? row.name : "")
+        Nav.lbDetails(kind === "artists" ? row.name : row.artist, kind === "tracks" ? row.name : "", kind === "albums" ? row.name : "")
     }
     /// Opens what the library has for a row (a track plays with the chart's other tracks after it), else the details.
     function openRow(kind, row, rows) {
@@ -90,34 +93,16 @@ Flickable {
     function tail(data) {
         if (!data || data.compared !== true) return ""
         const p = periods.find(x => x[0] === view.period)
-        return "Arrows show how far an entry moved since " + (view.period === "custom" || !p ? "the period before" : "the " + p[1] + " before") + "."
+        return "Arrows show how far an entry moved since " + (before[view.period] || "the period before") + "."
     }
-    readonly property var monthAbbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    function fmtRange(a, b) {
-        const p = s => s.split("-").map(Number)
-        const [ay, am, ad] = p(a), [by, bm, bd] = p(b)
-        const d = (m, x) => monthAbbr[m - 1] + " " + x
-        return ay === by ? d(am, ad) + " – " + d(bm, bd) + ", " + by : d(am, ad) + ", " + ay + " – " + d(bm, bd) + ", " + by
-    }
-    function pickRange() {
-        const reg = page.st.registered
-        rangeComp.createObject(page, {
-            cs: page.cs,
-            from: page.st.from || "",
-            to: page.st.to || "",
-            first: reg ? (t => new Date(t.getFullYear(), t.getMonth(), t.getDate()))(new Date(reg * 1000)) : new Date(2002, 2, 1)
-        }).open()
-    }
-    Component { id: rangeComp; DateRangeDialog { onPicked: (a, b) => Backend.chartsCustom(a, b) } }
-
     EmptyState {
         visible: !page.connected
         width: page.width
         height: page.height
         cs: page.cs
         icon: Icons.barChart
-        title: "Connect Last.fm to see your charts"
-        text: "Charts are made from your Last.fm listening history. Connect your account in Settings."
+        title: "Connect ListenBrainz to see your charts"
+        text: "Charts are made from your ListenBrainz listening history. Connect your account in Settings."
         action: "Open Settings"
         onActivated: Nav.go("settings")
     }
@@ -130,7 +115,7 @@ Flickable {
         PageHeader {
             cs: page.cs
             title: "Charts"
-            subtitle: (page.st.user || "") + " on Last.fm"
+            subtitle: (page.st.user || "") + " on ListenBrainz"
             PillButton {
                 cs: page.cs; kind: "outlined"; icon: Icons.refresh; text: "Refresh"
                 enabled_: page.st.busy !== true
@@ -146,27 +131,23 @@ Flickable {
             ConnectedButtonGroup {
                 cs: page.cs
                 maxWidth: parent.width
-                segments: page.periods.map(p => ({ value: p[0], label: p[1] })).concat([{
-                    value: "custom",
-                    label: page.st.period === "custom" ? page.fmtRange(page.st.from, page.st.to) : "Custom",
-                    icon: Icons.dateRange
-                }])
+                segments: page.periods.map(p => ({ value: p[0], label: p[1] }))
                 selected: page.st.period || ""
-                onChanged: (v) => { if (v === "custom") page.pickRange(); else page.select("", v) }
+                onChanged: (v) => page.select("", v)
             }
-            // one button, on while the report is shown; the artists, albums and tracks are opened from their own panels
+            // one button, on while the insights are shown; the artists, albums and tracks are opened from their own panels
             ConnectedButtonGroup {
                 cs: page.cs
-                segments: [{ value: "report", label: "Report", icon: Icons.insights }]
-                selected: page.st.mode === "report" ? "report" : ""
-                onChanged: page.select(page.st.mode === "report" ? "all" : "report", "")
+                segments: [{ value: "insights", label: "Insights", icon: Icons.insights }]
+                selected: page.st.mode === "insights" ? "insights" : ""
+                onChanged: page.select(page.st.mode === "insights" ? "all" : "insights", "")
             }
         }
 
-        // the scrobbles and the tags of the period
+        // the listens and the genres of the period
         Item {
             id: overview
-            visible: page.oview.mode !== "report"
+            visible: page.oview.mode !== "insights"
             x: Theme.margin
             width: parent.width - 2 * Theme.margin
             height: visible ? 8 + (wide ? 250 : 250 + 12 + 200) : 0
@@ -199,7 +180,7 @@ Flickable {
                 id: loader
                 y: 12
                 width: parent.width
-                sourceComponent: page.view.mode === "all" ? panels : page.view.mode === "report" ? report
+                sourceComponent: page.view.mode === "all" ? panels : page.view.mode === "insights" ? insights
                     : ["artists", "albums", "tracks"].indexOf(page.view.mode) >= 0 ? fullChart : null
             }
         }
@@ -290,13 +271,15 @@ Flickable {
         }
     }
 
-    // ── the report of the period ──
+    // ── the insights of the period ──
     Component {
-        id: report
-        ReportView {
+        id: insights
+        InsightsView {
             width: parent ? parent.width : 0
             cs: page.cs
-            r: page.view.report || ({})
+            r: page.view.insights || ({})
+            graph: page.view.graph || ({})
+            user: page.view.user || ""
         }
     }
 

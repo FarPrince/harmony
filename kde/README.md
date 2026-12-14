@@ -3,8 +3,8 @@
 Harmony since 2.0.0: its UI on Qt Quick, the toolkit KDE Plasma itself is built on, with the app logic in Rust
 ([cxx-qt](https://github.com/KDAB/cxx-qt) bridges the two). It replaced the Flutter app (in the history up to `v1.2.0`),
 keeping its Material 3 Expressive look and features, and reads and writes the same files (`~/.local/share/harmony`:
-`library.json`, `config.json`, `covers/`, `artists/` and the Last.fm caches), so an upgrade keeps the library, the queue,
-the settings and the Last.fm sign-in.
+`library.json`, `config.json`, `covers/`, `artists/` and the ListenBrainz caches), so an upgrade keeps the library, the queue,
+the settings (the Last.fm sign-in is no longer used and stays in `config.json` untouched; sign in to ListenBrainz in Settings).
 
 The point of the port is drawing cost. Flutter redraws the whole window for every frame. Qt Quick keeps a retained
 scene graph: an unchanged frame costs nothing, and a moving wave only moves an already uploaded layer.
@@ -34,21 +34,22 @@ set `QSB`. On Fedora, Qt sends the app's messages to the journal when stderr is 
 away again and keeps the library data. `scripts/build-rpm.sh` builds the RPM instead (`packaging/harmony.spec`).
 
 `cargo test --release` runs the unit tests of the core (queue, synced lyrics, artist splitting and pictures, formatting,
-Audio info, the Last.fm API, the charts and the report).
+Audio info, the ListenBrainz API, the charts and the insights).
 
 ## Layout
 
 ```
 src/core/     library (lofty tags, covers, scanning), lyrics and their matching, queue, player (libmpv),
               Material colors (material-colors), MPRIS / accent portal / inhibit (zbus), artist pictures,
-              Last.fm (the API, the charts and the report's figures)
+              ListenBrainz (the API, the charts, the insights and the details)
 src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts and the report)
 src/bridge.rs the Backend singleton and the list models QML sees
 qml/          Theme, Nav (pages, history, selection, the slow and frame clocks), the shell, pages, Now playing, panels
 shaders/      the rounded cover corners, the frosty background and the lyrics / queue edge fade (compiled to .qsb at
               build time; the .qsb files are committed too)
 packaging/    the RPM spec and the desktop entry
-scripts/      install.sh, build-rpm.sh, and gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md)
+scripts/      install.sh, build-rpm.sh, gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md), and
+              fake-listenbrainz.py, a stand-in server with made-up data (`HARMONY_LISTENBRAINZ=http://127.0.0.1:8765/1/`)
 ```
 
 ## What is ported
@@ -68,10 +69,11 @@ Everything the Flutter app does:
   (size range, alignment, any installed font).
 - Now playing: the frosty animated background, the gradient or your own images, cover, links to the artist, album and
   genre, the audio format line, Lyrics | Queue, and the cover and title flying in from the play bar.
-- Last.fm, with your own API key and a browser sign-in: scrobbling and now playing, an offline queue, the profile in
-  Settings; Recently played and Most played from your whole Last.fm history, matched to library files; the details
-  popup for a track, artist or album; the Charts tab (periods or a custom range, movement since the period before,
-  the scrobble bars and the tag cloud); and the listening report.
+- ListenBrainz, with your token from listenbrainz.org/settings: submitting listens and now playing, an offline queue,
+  the profile in Settings; Recently played and Most played from your whole ListenBrainz history, matched to library
+  files; the details popup for a track, artist or album; the Charts tab (this week, month or year, the last ones or
+  all time, movement since the period before, the listening bars and the genre cloud); and the Insights view (weekday
+  by hour, genres by hour, era, artists over time, artist countries, Year in Music).
 - The look: cover colors (dynamic color) or the desktop accent (portal or `kdeglobals`) or a swatch, light, dark or
   system theme, the morphing play button, the wavy seek bar, pill buttons, the connected button group, segmented
   settings lists, the loading shape, the floating play bar (and its narrow-window layout).

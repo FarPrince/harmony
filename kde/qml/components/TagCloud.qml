@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import Harmony
 
 // The tags of the music played most, as a cloud: the more weight a tag has, the bigger it is. A tag the library has as a
-// genre opens that genre; the others open Last.fm's page for it.
+// genre opens that genre; the others open MusicBrainz's page for it.
 Rectangle {
     id: c
     property QtObject cs: Theme.lib
@@ -31,7 +31,7 @@ Rectangle {
                 height: title.implicitHeight
                 Text {
                     id: title
-                    text: "Tags"
+                    text: "Genres"
                     color: c.cs.fgSurface
                     font.pixelSize: Theme.titleMedium
                     font.weight: Font.Medium
@@ -40,14 +40,14 @@ Rectangle {
                     visible: c.tags.loading === true
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: c.tags.of ? "Reading tags " + c.tags.done + "/" + c.tags.of : "Loading from Last.fm…"
+                    text: "Loading from ListenBrainz…"
                     color: c.cs.fgSurfaceVariant
                     font.pixelSize: 12
                 }
             }
             Text {
                 width: parent.width
-                text: "The tags of the artists you played most"
+                text: "The genres of the music you played most"
                 elide: Text.ElideRight
                 color: c.cs.fgSurfaceVariant
                 font.pixelSize: 12
@@ -108,7 +108,7 @@ Rectangle {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     if (modelData.genre) Nav.go("genre", modelData.genre)
-                                    else Qt.openUrlExternally("https://www.last.fm/tag/" + encodeURIComponent(modelData.name).replace(/%20/g, "+"))
+                                    else Qt.openUrlExternally("https://musicbrainz.org/tag/" + encodeURIComponent(modelData.name))
                                 }
                             }
                         }

@@ -85,8 +85,8 @@ pub mod qobject {
         #[qproperty(bool, window_active)]
         #[qproperty(i32, toast_rev)]
         #[qproperty(QString, toast_text)]
-        #[qproperty(QString, lastfm)]
-        #[qproperty(i32, fm_info_rev)]
+        #[qproperty(QString, listenbrainz)]
+        #[qproperty(i32, lb_info_rev)]
         #[qproperty(i32, charts_rev)]
         #[qproperty(i32, raise_rev)]
         #[qproperty(bool, quitting)]
@@ -219,33 +219,28 @@ pub mod qobject {
         #[qinvokable]
         fn toast(self: Pin<&mut Backend>, msg: &QString);
 
-        // Last.fm (Settings): the state is the `lastfm` property (JSON)
+        // ListenBrainz (Settings): the state is the `listenbrainz` property (JSON)
+        /// Signs in with the token from listenbrainz.org/settings.
         #[qinvokable]
-        #[cxx_name = "fmSetKeys"]
-        fn fm_set_keys(self: Pin<&mut Backend>, key: &QString, secret: &QString);
+        #[cxx_name = "lbConnect"]
+        fn lb_connect(self: Pin<&mut Backend>, token: &QString);
         #[qinvokable]
-        #[cxx_name = "fmConnect"]
-        fn fm_connect(self: Pin<&mut Backend>);
+        #[cxx_name = "lbDisconnect"]
+        fn lb_disconnect(self: Pin<&mut Backend>);
         #[qinvokable]
-        #[cxx_name = "fmFinish"]
-        fn fm_finish(self: Pin<&mut Backend>);
+        #[cxx_name = "lbRefreshStats"]
+        fn lb_refresh_stats(self: Pin<&mut Backend>, only_if_stale: bool);
         #[qinvokable]
-        #[cxx_name = "fmDisconnect"]
-        fn fm_disconnect(self: Pin<&mut Backend>);
-        #[qinvokable]
-        #[cxx_name = "fmRefreshStats"]
-        fn fm_refresh_stats(self: Pin<&mut Backend>, only_if_stale: bool);
-        #[qinvokable]
-        #[cxx_name = "fmSetUseHistory"]
-        fn fm_set_use_history(self: Pin<&mut Backend>, on: bool);
+        #[cxx_name = "lbSetUseHistory"]
+        fn lb_set_use_history(self: Pin<&mut Backend>, on: bool);
         /// Recently played or Most played opened (kind), or its Refresh pressed (force).
         #[qinvokable]
-        #[cxx_name = "fmRefreshHistory"]
-        fn fm_refresh_history(self: Pin<&mut Backend>, kind: &QString, force: bool);
-        /// The details popup's lookups (JSON; see App::fm_info); fmInfoRev changes when one comes in.
+        #[cxx_name = "lbRefreshHistory"]
+        fn lb_refresh_history(self: Pin<&mut Backend>, kind: &QString, force: bool);
+        /// The details popup's lookups (JSON; see App::lb_info); lbInfoRev changes when one comes in.
         #[qinvokable]
-        #[cxx_name = "fmInfo"]
-        fn fm_info(self: &Backend, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString;
+        #[cxx_name = "lbInfo"]
+        fn lb_info(self: &Backend, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString;
         /// The Charts page (JSON; see App::charts_json); chartsRev changes with anything it shows.
         #[qinvokable]
         #[cxx_name = "chartsJson"]
@@ -254,21 +249,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "chartsLoad"]
         fn charts_load(self: Pin<&mut Backend>, force: bool);
-        /// Another view (all, artists, albums, tracks, report) or period; an empty one stays as it is.
+        /// Another view (all, artists, albums, tracks, insights) or period; an empty one stays as it is.
         #[qinvokable]
         #[cxx_name = "chartsSelect"]
         fn charts_select(self: Pin<&mut Backend>, mode: &QString, period: &QString);
-        /// A custom range of days, "2026-10-01" to "2026-10-14".
-        #[qinvokable]
-        #[cxx_name = "chartsCustom"]
-        fn charts_custom(self: Pin<&mut Backend>, from: &QString, to: &QString);
-        /// The report reads every scrobble of its period (and the one before), or stops reading them.
-        #[qinvokable]
-        #[cxx_name = "reportScan"]
-        fn report_scan(self: Pin<&mut Backend>);
-        #[qinvokable]
-        #[cxx_name = "reportCancelScan"]
-        fn report_cancel_scan(self: Pin<&mut Backend>);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -478,15 +462,15 @@ pub struct BackendRust {
     window_active: bool,
     toast_rev: i32,
     toast_text: QString,
-    lastfm: QString,
-    fm_info_rev: i32,
+    listenbrainz: QString,
+    lb_info_rev: i32,
     charts_rev: i32,
     raise_rev: i32,
     quitting: bool,
     // what the last sync saw, so the big values are only rebuilt when they change
     seen_lyrics: Option<(usize, usize)>,
     seen_scheme: Option<(u64, i32)>,
-    seen_fm: Option<i32>,
+    seen_lb: Option<i32>,
 }
 
 /// What the UI shows, read from the app in one go.
@@ -538,8 +522,8 @@ struct Snapshot {
     toast: Option<(i32, String)>,
     raise: bool,
     quit: bool,
-    fm: Option<(i32, String)>,
-    fm_info_rev: i32,
+    lb: Option<(i32, String)>,
+    lb_info_rev: i32,
     charts_rev: i32,
 }
 
@@ -549,12 +533,12 @@ impl qobject::Backend {
         let seen_scheme = self.rust().seen_scheme;
         let seen_cfg = self.rust().cfg_rev;
         let seen_toast = self.rust().toast_rev;
-        let seen_fm = self.rust().seen_fm;
+        let seen_lb = self.rust().seen_lb;
         let s = with(|a| {
             let mut s = Snapshot {
                 rev: a.lib.rev as i32,
                 covers_rev: a.covers_rev,
-                fm_info_rev: a.fm_info_rev,
+                lb_info_rev: a.lb_info_rev,
                 charts_rev: a.charts_rev,
                 cfg_rev: a.cfg_rev,
                 queue_rev: a.queue_rev,
@@ -644,13 +628,13 @@ impl qobject::Backend {
                     .lib
                     .cfg
                     .iter()
-                    .filter(|(k, _)| !matches!(k.as_str(), "queue" | "lastfm.queue"))
+                    .filter(|(k, _)| !matches!(k.as_str(), "queue" | "lastfm.queue" | "listenbrainz.queue" | "listenbrainz.token"))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 s.cfg = Some(Value::Object(shown).to_string());
             }
-            if Some(a.fm_rev) != seen_fm || a.cfg_rev != seen_cfg {
-                s.fm = Some((a.fm_rev, a.fm_json()));
+            if Some(a.lb_rev) != seen_lb || a.cfg_rev != seen_cfg {
+                s.lb = Some((a.lb_rev, a.lb_json()));
             }
             if a.toast_rev != seen_toast {
                 s.toast = Some((a.toast_rev, a.toast.clone()));
@@ -723,11 +707,11 @@ impl qobject::Backend {
         }
         b.as_mut().set_lyric_line(s.lyric_line);
         b.as_mut().set_window_active(s.window_active);
-        if let Some((rev, fm)) = s.fm {
-            b.as_mut().rust_mut().seen_fm = Some(rev);
-            b.as_mut().set_lastfm(qs(&fm));
+        if let Some((rev, fm)) = s.lb {
+            b.as_mut().rust_mut().seen_lb = Some(rev);
+            b.as_mut().set_listenbrainz(qs(&fm));
         }
-        b.as_mut().set_fm_info_rev(s.fm_info_rev);
+        b.as_mut().set_lb_info_rev(s.lb_info_rev);
         b.as_mut().set_charts_rev(s.charts_rev);
         if let Some((rev, text)) = s.toast {
             b.as_mut().set_toast_text(qs(&text));
@@ -1181,9 +1165,9 @@ impl qobject::Backend {
         self.sync();
     }
 
-    fn fm_info(&self, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString {
+    fn lb_info(&self, kind: &QString, artist: &QString, name: &QString, retry: bool) -> QString {
         let (k, a, n) = (kind.to_string(), artist.to_string(), name.to_string());
-        let v = with(|app| app.fm_info(&k, &a, &n, retry));
+        let v = with(|app| app.lb_info(&k, &a, &n, retry));
         qs(&v.to_string())
     }
 
@@ -1202,60 +1186,34 @@ impl qobject::Backend {
         self.sync();
     }
 
-    fn charts_custom(self: Pin<&mut Self>, from: &QString, to: &QString) {
-        let (f, t) = (from.to_string(), to.to_string());
-        with(|a| a.charts_custom(&f, &t));
+    fn lb_connect(self: Pin<&mut Self>, token: &QString) {
+        let t = token.to_string();
+        with(|a| a.lb_connect(&t));
         self.sync();
     }
 
-    fn report_scan(self: Pin<&mut Self>) {
-        with(|a| a.report_scan());
+    fn lb_disconnect(self: Pin<&mut Self>) {
+        with(|a| a.lb_disconnect());
         self.sync();
     }
 
-    fn report_cancel_scan(self: Pin<&mut Self>) {
-        with(|a| a.report_cancel_scan());
+    fn lb_set_use_history(self: Pin<&mut Self>, on: bool) {
+        with(|a| a.lb_set_use_history(on));
         self.sync();
     }
 
-    fn fm_set_keys(self: Pin<&mut Self>, key: &QString, secret: &QString) {
-        let (k, s) = (key.to_string(), secret.to_string());
-        with(|a| a.fm_set_keys(&k, &s));
-        self.sync();
-    }
-
-    fn fm_connect(self: Pin<&mut Self>) {
-        with(|a| a.fm_connect());
-        self.sync();
-    }
-
-    fn fm_finish(self: Pin<&mut Self>) {
-        with(|a| a.fm_finish());
-        self.sync();
-    }
-
-    fn fm_disconnect(self: Pin<&mut Self>) {
-        with(|a| a.fm_disconnect());
-        self.sync();
-    }
-
-    fn fm_set_use_history(self: Pin<&mut Self>, on: bool) {
-        with(|a| a.fm_set_use_history(on));
-        self.sync();
-    }
-
-    fn fm_refresh_history(self: Pin<&mut Self>, kind: &QString, force: bool) {
+    fn lb_refresh_history(self: Pin<&mut Self>, kind: &QString, force: bool) {
         let recent = kind.to_string() == "recent";
         with(|a| match (force, recent) {
-            (true, _) => a.fm_refresh_history(false),
-            (false, true) => a.fm_refresh_history_if_stale(30, true),
-            (false, false) => a.fm_refresh_history_if_stale(5 * 60, false),
+            (true, _) => a.lb_refresh_history(false),
+            (false, true) => a.lb_refresh_history_if_stale(30, true),
+            (false, false) => a.lb_refresh_history_if_stale(5 * 60, false),
         });
         self.sync();
     }
 
-    fn fm_refresh_stats(self: Pin<&mut Self>, only_if_stale: bool) {
-        with(|a| if only_if_stale { a.fm_refresh_stats_if_stale() } else { a.fm_refresh_stats() });
+    fn lb_refresh_stats(self: Pin<&mut Self>, only_if_stale: bool) {
+        with(|a| if only_if_stale { a.lb_refresh_stats_if_stale() } else { a.lb_refresh_stats() });
         self.sync();
     }
 }
@@ -1299,26 +1257,26 @@ fn page_info(a: &mut App, kind: &str, arg: &str) -> Value {
         "added" => {
             json!({ "title": "Recently added", "subtitle": count("track", lib.tracks.len()) })
         }
-        "recent" | "most" if a.fm_history_active() => {
-            let entries = if kind == "recent" { &a.fm_recent } else { &a.fm_top };
+        "recent" | "most" if a.lb_history_active() => {
+            let entries = if kind == "recent" { &a.lb_recent } else { &a.lb_top };
             let items = lib.history_items(entries);
             let tracks = count("track", items.len());
             let mut local: Vec<usize> = items.iter().filter_map(|x| x.1).collect();
             local.sort_unstable();
             local.dedup();
-            let subtitle = if a.fm_history_loading {
-                format!("{tracks} · Loading from Last.fm…")
-            } else if a.fm_history_at.is_none() {
-                format!("{tracks} · {}", a.fm_error.clone().unwrap_or_else(|| "Not loaded yet".into()))
+            let subtitle = if a.lb_history_loading {
+                format!("{tracks} · Loading from ListenBrainz…")
+            } else if a.lb_history_at.is_none() {
+                format!("{tracks} · {}", a.lb_error.clone().unwrap_or_else(|| "Not loaded yet".into()))
             } else {
-                format!("{tracks} from Last.fm · {} in your library", local.len())
+                format!("{tracks} from ListenBrainz · {} in your library", local.len())
             };
             json!({
                 "title": if kind == "recent" { "Recently played" } else { "Most played" },
                 "subtitle": subtitle,
-                "lastfm": true,
-                "loading": a.fm_history_loading,
-                "emptyText": "Nothing in your Last.fm history yet.",
+                "listenbrainz": true,
+                "loading": a.lb_history_loading,
+                "emptyText": "Nothing in your ListenBrainz history yet.",
             })
         }
         "recent" => {
@@ -1404,12 +1362,12 @@ pub struct TrackListRust {
     rows: Vec<usize>,
     /// What the extra column shows: "", "when" or "plays".
     extra: String,
-    /// Recently played / Most played from Last.fm: every entry is a row, and only those in the library are in [rows].
+    /// Recently played / Most played from ListenBrainz: every entry is a row, and only those in the library are in [rows].
     hist: Option<Vec<HistRow>>,
 }
 
-/// A row of a Last.fm history list: the library track it matches (with its place among the list's tracks), or what
-/// Last.fm says about a song that is not in the library.
+/// A row of a ListenBrainz history list: the library track it matches (with its place among the list's tracks), or what
+/// ListenBrainz says about a song that is not in the library.
 #[derive(PartialEq)]
 struct HistRow {
     track: Option<usize>,
@@ -1423,11 +1381,11 @@ struct HistRow {
     now: bool,
 }
 
-/// The rows of Recently played (recent) or Most played from Last.fm, and the library tracks among them, in order.
+/// The rows of Recently played (recent) or Most played from ListenBrainz, and the library tracks among them, in order.
 fn history_rows(a: &App, recent: bool) -> (Vec<HistRow>, Vec<usize>) {
-    let entries = if recent { &a.fm_recent } else { &a.fm_top };
+    let entries = if recent { &a.lb_recent } else { &a.lb_top };
     let now = now_ms();
-    let fresh = a.fm_history_at.is_some_and(|at| now - at < 4 * 60 * 1000);
+    let fresh = a.lb_history_at.is_some_and(|at| now - at < 4 * 60 * 1000);
     let mut slots: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     let mut playable = Vec::new();
     let mut rows = Vec::new();
@@ -1440,7 +1398,7 @@ fn history_rows(a: &App, recent: bool) -> (Vec<HistRow>, Vec<usize>) {
                 playable.len() as i32 - 1
             })
         });
-        // "Now" for what Last.fm called playing at the last refresh, else the later of its time and the local one
+        // "Now" for what ListenBrainz called playing at the last refresh, else the later of its time and the local one
         let extra = if recent {
             if e.now_playing && fresh {
                 "Now".to_string()
@@ -1577,7 +1535,7 @@ impl qobject::TrackList {
     fn load(mut self: Pin<&mut Self>, kind: &QString, arg: &QString, sort: &QString, asc: bool) {
         let (kind, arg, sort) = (kind.to_string(), arg.to_string(), sort.to_string());
         let hist = with(|a| {
-            ((kind == "recent" || kind == "most") && a.fm_history_active()).then(|| history_rows(a, kind == "recent"))
+            ((kind == "recent" || kind == "most") && a.lb_history_active()).then(|| history_rows(a, kind == "recent"))
         });
         if let Some((hist, rows)) = hist {
             if self.rust().hist.as_ref() == Some(&hist) && rows == self.rust().rows {

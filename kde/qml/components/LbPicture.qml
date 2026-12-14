@@ -1,8 +1,8 @@
 import QtQuick
 import Harmony
 
-// The picture of something Last.fm lists: an artist's round one (the library's or Deezer's, see Backend.artistImage),
-// else the library's cover of the album or track when it has one ([track]), else the picture Last.fm sent ([url]).
+// The picture of something ListenBrainz lists: an artist's round one (the library's or Deezer's, see Backend.artistImage),
+// else the library's cover of the album or track when it has one ([track]), else the picture ListenBrainz sent ([url]).
 Item {
     id: p
     property QtObject cs: Theme.lib

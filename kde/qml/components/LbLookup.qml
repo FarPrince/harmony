@@ -1,7 +1,7 @@
 import QtQuick
 import Harmony
 
-// One Last.fm lookup of the details popup (see Backend.fmInfo): [result] is {loading}, {data} or {error, code}, and
+// One ListenBrainz lookup of the details popup (see Backend.lbInfo): [result] is {loading}, {data} or {error, code}, and
 // changes only when the answer does, so lists built from it are not rebuilt by other lookups coming in.
 QtObject {
     id: l
@@ -16,7 +16,7 @@ QtObject {
     readonly property string error: result.error || ""
     function update(retry) {
         if (!active || kind === "") return
-        const s = Backend.fmInfo(kind, artist, name, retry === true)
+        const s = Backend.lbInfo(kind, artist, name, retry === true)
         if (s !== raw) { raw = s; result = JSON.parse(s) }
     }
     function retry() { update(true) }
@@ -27,6 +27,6 @@ QtObject {
     Component.onCompleted: update()
     property Connections watch: Connections {
         target: Backend
-        function onFmInfoRevChanged() { l.update() }
+        function onLbInfoRevChanged() { l.update() }
     }
 }

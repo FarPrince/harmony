@@ -2,16 +2,16 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Harmony
 
-// One part of the Last.fm details popup (a track, an artist or an album): a header that folds it, then what Last.fm
-// knows: buttons to open it there, search the library for it and copy its name, its tags, the button to its lists,
-// listeners and scrobbles (and the user's own), and its wiki text, cut to three lines until it is opened.
+// One part of the ListenBrainz details popup (a track, an artist or an album): a header that folds it, then what
+// ListenBrainz and MusicBrainz know: buttons to open it there, search the library for it and copy its name, its tags,
+// the button to its lists, listeners and listens, and a line about it, cut to three lines until it is opened.
 Column {
     id: sec
     property QtObject cs: Theme.lib
     property string kind: "artist" // track, artist, album
     property string name: ""
     property string artist: ""
-    required property FmLookup lookup
+    required property LbLookup lookup
     property bool open: true
     property bool textOpen: false
     signal searched(string q)
@@ -22,10 +22,10 @@ Column {
     topPadding: 10
 
     function enc(s) { return encodeURIComponent(s).replace(/%20/g, "+") }
-    /// The Last.fm page of it, for when Last.fm did not send its address.
+    /// A MusicBrainz search for it, for when ListenBrainz sent no address.
     function fallbackUrl() {
-        const a = "https://www.last.fm/music/" + enc(artist)
-        return kind === "artist" ? a : kind === "album" ? a + "/" + enc(title) : a + "/_/" + enc(title)
+        return "https://musicbrainz.org/search?type=" + (kind === "artist" ? "artist" : kind === "album" ? "release_group" : "recording")
+            + "&query=" + enc(kind === "artist" ? title : artist + " " + title)
     }
 
     // ── the header ──
@@ -56,7 +56,7 @@ Column {
                 color: sec.cs.primary
             }
             Item { width: 12; height: 1 }
-            FmPicture {
+            LbPicture {
                 visible: sec.kind !== "track"
                 anchors.verticalCenter: parent.verticalCenter
                 cs: sec.cs
@@ -123,7 +123,7 @@ Column {
                     height: 48
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        IconButton { cs: sec.cs; icon: Icons.openInNew; tip: "Open on Last.fm"; onClicked: Qt.openUrlExternally(sec.url) }
+                        IconButton { cs: sec.cs; icon: Icons.openInNew; tip: "Open on ListenBrainz"; onClicked: Qt.openUrlExternally(sec.url) }
                         IconButton {
                             cs: sec.cs; icon: Icons.search; tip: "Search in your library"
                             onClicked: sec.searched(sec.kind === "track" ? sec.title + " " + sec.artist : sec.title)
@@ -144,7 +144,7 @@ Column {
                     }
                     TextEdit { id: clip; visible: false }
                 }
-                // the tags, each opening its Last.fm page
+                // the tags, each opening its MusicBrainz page
                 Flow {
                     visible: sec.d !== null && sec.d.tags.length > 0
                     width: parent.width
@@ -168,7 +168,7 @@ Column {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: Qt.openUrlExternally("https://www.last.fm/tag/" + sec.enc(modelData))
+                                onClicked: Qt.openUrlExternally("https://musicbrainz.org/tag/" + encodeURIComponent(modelData))
                             }
                         }
                     }
@@ -185,27 +185,26 @@ Column {
                         kind: "outlined"
                         h: 40
                         icon: sec.kind === "artist" ? Icons.libraryMusicOutlined : Icons.formatListNumbered
-                        text: sec.kind === "artist" ? "Top tracks, albums & similar" : "Track list"
+                        text: sec.kind === "artist" ? "Top tracks & albums" : "Track list"
                         onClicked: {
                             if (sec.kind === "artist")
                                 sec.listsRequested(sec.title, sec.artist, [
                                     { kind: "topTracks", label: "Top tracks", artist: sec.title },
-                                    { kind: "topAlbums", label: "Top albums", artist: sec.title },
-                                    { kind: "similar", label: "Similar artists", artist: sec.title }])
+                                    { kind: "topAlbums", label: "Top albums", artist: sec.title }])
                             else
                                 sec.listsRequested(sec.title, sec.artist, [
                                     { kind: "trackList", label: "Track list", artist: sec.d.artist || sec.artist, items: sec.d.tracks }])
                         }
                     }
                 }
-                // listeners and scrobbles, and the user's own in a ring
+                // listeners and listens, and the user's own in a ring
                 Row {
                     id: figures
                     width: parent.width
                     topPadding: 6
                     bottomPadding: 6
                     readonly property bool mine: sec.d !== null && sec.d.userPlaycount !== null && sec.d.userPlaycount !== undefined && user !== ""
-                    readonly property string user: { try { return JSON.parse(Backend.lastfm).user || "" } catch (e) { return "" } }
+                    readonly property string user: { try { return JSON.parse(Backend.listenbrainz).user || "" } catch (e) { return "" } }
                     readonly property real figW: (width - (mine ? 92 : 0)) / 2
                     Rectangle {
                         visible: figures.mine
@@ -243,11 +242,11 @@ Column {
                         MouseArea { id: mineMa; anchors.fill: parent; hoverEnabled: true }
                         ToolTip.visible: mineMa.containsMouse
                         ToolTip.delay: 600
-                        ToolTip.text: "Your scrobbles"
+                        ToolTip.text: "Your listens"
                     }
                     Item { visible: figures.mine; width: 8; height: 1 }
                     Repeater {
-                        model: [["Listeners", "listeners"], ["Scrobbles", "playcount"]]
+                        model: [["Listeners", "listeners"], ["Listens", "playcount"]]
                         delegate: Column {
                             required property var modelData
                             width: figures.figW
@@ -264,7 +263,7 @@ Column {
                         }
                     }
                 }
-                // the wiki text: three lines, or all of it
+                // what MusicBrainz says of it: three lines, or all of it
                 Item {
                     visible: sec.d !== null && sec.d.text !== ""
                     width: parent.width

@@ -244,22 +244,23 @@ Flickable {
             Toggle { title: "Display audio format"; key: "np.audioFormat"; last: true }
         }
 
-        Section { text: "Last.fm" }
-        // the user's own API key and secret, the sign-in in the browser, then the account, scrobbling and its totals
+        Section { text: "ListenBrainz" }
+        // the user's token from listenbrainz.org, then the account, scrobbling and its totals
         Box {
-            id: fm
+            id: lbs
             first: true
             last: true
-            height: fmCol.height + 32
-            readonly property var st: JSON.parse(Backend.lastfm || "{}")
+            height: lbCol.height + 32
+            readonly property var st: JSON.parse(Backend.listenbrainz || "{}")
             readonly property var stats: st.stats || null
             function n(v) { return v === undefined || v === null ? "–" : Number(v).toLocaleString(Qt.locale("en_US"), "f", 0) }
-            Component.onCompleted: if (st.connected) Backend.fmRefreshStats(true)
+            Component.onCompleted: if (st.connected) Backend.lbRefreshStats(true)
             component Field: Column {
                 property alias label: lbl.text
                 property alias text: tf.text
                 property alias echoMode: tf.echoMode
                 signal edited()
+                signal accepted()
                 width: parent.width
                 spacing: 4
                 Text { id: lbl; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; font.weight: Font.DemiBold }
@@ -271,157 +272,126 @@ Flickable {
                     selectByMouse: true
                     leftPadding: 14
                     onTextEdited: parent.edited()
+                    onAccepted: parent.accepted()
                     background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
                 }
             }
             Column {
-                id: fmCol
+                id: lbCol
                 x: 16
                 y: 16
                 width: parent.width - 32
                 spacing: 10
                 // ── connected ──
                 Row {
-                    visible: !!fm.st.connected
+                    visible: !!lbs.st.connected
                     width: parent.width
                     spacing: 8
                     Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.checkCircle; size: 24; color: page.cs.primary }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 32 - disc.width - 8
-                        text: "Connected as " + (fm.st.user || "")
+                        text: "Connected as " + (lbs.st.user || "")
                         color: page.cs.fgSurface
                         font.pixelSize: Theme.body
                         elide: Text.ElideRight
                     }
-                    PillButton { id: disc; cs: page.cs; kind: "outlined"; text: "Disconnect"; h: 40; onClicked: Backend.fmDisconnect() }
+                    PillButton { id: disc; cs: page.cs; kind: "outlined"; text: "Disconnect"; h: 40; onClicked: Backend.lbDisconnect() }
                 }
                 SettingsRow {
-                    visible: !!fm.st.connected
+                    visible: !!lbs.st.connected
                     x: -16
                     width: parent.width + 32
                     cs: page.cs
-                    title: "Scrobble plays and send “now playing”"
+                    title: "Submit listens and send “now playing”"
                     clickable: true
-                    onClicked: Theme.set("lastfm.enabled", !Theme.get("lastfm.enabled", true))
-                    MSwitch { cs: page.cs; checked: Theme.get("lastfm.enabled", true); onToggled: (on) => Theme.set("lastfm.enabled", on) }
+                    onClicked: Theme.set("listenbrainz.enabled", !Theme.get("listenbrainz.enabled", true))
+                    MSwitch { cs: page.cs; checked: Theme.get("listenbrainz.enabled", true); onToggled: (on) => Theme.set("listenbrainz.enabled", on) }
                 }
                 SettingsRow {
-                    visible: !!fm.st.connected
+                    visible: !!lbs.st.connected
                     x: -16
                     width: parent.width + 32
                     cs: page.cs
-                    title: "Use Last.fm for Recently played and Most played"
-                    subtitle: "Shows your whole Last.fm listening history, also from other devices. Songs that are not in this library are listed too but cannot be played."
+                    title: "Use ListenBrainz for Recently played and Most played"
+                    subtitle: "Shows your whole ListenBrainz listening history, also from other devices. Songs that are not in this library are listed too but cannot be played."
                     clickable: true
-                    onClicked: Backend.fmSetUseHistory(!Theme.get("lastfm.history", true))
-                    MSwitch { cs: page.cs; checked: Theme.get("lastfm.history", true); onToggled: (on) => Backend.fmSetUseHistory(on) }
+                    onClicked: Backend.lbSetUseHistory(!Theme.get("listenbrainz.history", true))
+                    MSwitch { cs: page.cs; checked: Theme.get("listenbrainz.history", true); onToggled: (on) => Backend.lbSetUseHistory(on) }
                 }
                 Text {
-                    visible: !!fm.st.connected && fm.st.pending > 0
-                    text: fm.st.pending + (fm.st.pending === 1 ? " scrobble waiting to be sent" : " scrobbles waiting to be sent")
+                    visible: !!lbs.st.connected && lbs.st.pending > 0
+                    text: lbs.st.pending + (lbs.st.pending === 1 ? " listen waiting to be sent" : " listens waiting to be sent")
                     color: page.cs.fgSurfaceVariant
                     font.pixelSize: Theme.body
                 }
-                Rectangle { visible: !!fm.st.connected; width: parent.width; height: 1; color: Theme.alpha(page.cs.outlineVariant, .6) }
-                // the account's totals, as on its Last.fm profile
+                Rectangle { visible: !!lbs.st.connected; width: parent.width; height: 1; color: Theme.alpha(page.cs.outlineVariant, .6) }
+                // the account's totals, as on its ListenBrainz profile
                 Item {
-                    visible: !!fm.st.connected
+                    visible: !!lbs.st.connected
                     width: parent.width
                     height: 40
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Last.fm statistics"; color: page.cs.primary; font.pixelSize: Theme.titleSmall; font.weight: Font.Medium }
-                    LoadingShape { visible: !!fm.st.statsLoading; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; cs: page.cs; size: 24 }
-                    IconButton { visible: !fm.st.statsLoading; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; cs: page.cs; icon: Icons.refresh; iconSize: 20; tip: "Refresh statistics"; onClicked: Backend.fmRefreshStats(false) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "ListenBrainz statistics"; color: page.cs.primary; font.pixelSize: Theme.titleSmall; font.weight: Font.Medium }
+                    LoadingShape { visible: !!lbs.st.statsLoading; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; cs: page.cs; size: 24 }
+                    IconButton { visible: !lbs.st.statsLoading; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; cs: page.cs; icon: Icons.refresh; iconSize: 20; tip: "Refresh statistics"; onClicked: Backend.lbRefreshStats(false) }
                 }
                 Flow {
-                    visible: !!fm.st.connected
+                    visible: !!lbs.st.connected
                     width: parent.width
                     spacing: 32
                     Repeater {
-                        model: [["scrobbles", "Scrobbles"], ["artists", "Artists"], ["albums", "Albums"], ["tracks", "Tracks"]]
+                        model: [["scrobbles", "Listens"], ["artists", "Artists"], ["albums", "Albums"], ["tracks", "Tracks"]]
                         delegate: Column {
                             required property var modelData
-                            Text { text: fm.n(fm.stats ? fm.stats[modelData[0]] : null); color: page.cs.primary; font.pixelSize: Theme.headlineSmall }
+                            Text { text: lbs.n(lbs.stats ? lbs.stats[modelData[0]] : null); color: page.cs.primary; font.pixelSize: Theme.headlineSmall }
                             Text { text: modelData[1]; color: page.cs.fgSurfaceVariant; font.pixelSize: 12 }
                         }
                     }
                 }
-                Text {
-                    visible: !!fm.st.connected && !!fm.stats && !!fm.stats.registered
-                    text: {
-                        if (!fm.stats || !fm.stats.registered) return ""
-                        const d = new Date(fm.stats.registered * 1000)
-                        const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]
-                        return "On Last.fm since " + m + " " + d.getDate() + ", " + d.getFullYear()
-                    }
-                    color: page.cs.fgSurfaceVariant
-                    font.pixelSize: 12
-                }
-                Text { visible: !!fm.st.connected && !!fm.st.statsError; width: parent.width; text: fm.st.statsError || ""; color: page.cs.error; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Text { visible: !!lbs.st.connected && !!lbs.st.statsError; width: parent.width; text: lbs.st.statsError || ""; color: page.cs.error; font.pixelSize: 12; wrapMode: Text.Wrap }
 
-                // ── not connected: own key and secret, then the sign-in ──
+                // ── not connected: the token from the account's settings page ──
                 Text {
-                    visible: !fm.st.connected
+                    visible: !lbs.st.connected
                     width: parent.width
-                    text: "Scrobble what you play. Create a free API account with the link below, then paste its key and shared secret here. Credentials are stored on this computer only."
+                    text: "Submit what you play, and see your charts. Copy the user token from your ListenBrainz settings page and paste it here. The token is stored on this computer only."
                     color: page.cs.fgSurfaceVariant
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
                 }
                 PillButton {
-                    visible: !fm.st.connected
+                    visible: !lbs.st.connected
                     x: -12
                     cs: page.cs
                     kind: "text"
                     icon: Icons.openInNew
-                    text: "Get a free Last.fm API key (opens last.fm)"
+                    text: "Find your token (opens listenbrainz.org)"
                     h: 40
-                    onClicked: Qt.openUrlExternally("https://www.last.fm/api/account/create")
+                    onClicked: Qt.openUrlExternally("https://listenbrainz.org/settings/")
                 }
                 Field {
-                    id: keyField
-                    visible: !fm.st.connected
-                    label: "API key"
-                    text: Theme.get("lastfm.apiKey", "")
-                    onEdited: Backend.fmSetKeys(keyField.text, secretField.text)
-                }
-                Field {
-                    id: secretField
-                    visible: !fm.st.connected
-                    label: "Shared secret"
+                    id: tokenField
+                    visible: !lbs.st.connected
+                    label: "User token"
                     echoMode: TextInput.Password
-                    text: Theme.get("lastfm.secret", "")
-                    onEdited: Backend.fmSetKeys(keyField.text, secretField.text)
+                    onAccepted: if (!lbs.st.busy && text.trim() !== "") Backend.lbConnect(text)
                 }
-                Row {
-                    visible: !fm.st.connected
-                    spacing: 8
-                    PillButton {
-                        cs: page.cs
-                        text: "Connect…"
-                        enabled_: !fm.st.busy && keyField.text.trim() !== "" && secretField.text.trim() !== ""
-                        onClicked: { Backend.fmSetKeys(keyField.text, secretField.text); Backend.fmConnect() }
-                    }
-                    PillButton {
-                        visible: !!fm.st.waiting
-                        cs: page.cs
-                        kind: "tonal"
-                        text: "I have authorized — finish"
-                        enabled_: !fm.st.busy
-                        onClicked: Backend.fmFinish()
-                    }
+                PillButton {
+                    visible: !lbs.st.connected
+                    cs: page.cs
+                    text: "Connect"
+                    enabled_: !lbs.st.busy && tokenField.text.trim() !== ""
+                    onClicked: Backend.lbConnect(tokenField.text)
                 }
-                TextEdit {
-                    visible: !!fm.st.message
+                Text {
+                    visible: !!lbs.st.message
                     width: parent.width
-                    text: fm.st.message || ""
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                    color: fm.st.waiting ? page.cs.fgSurface : page.cs.error
+                    text: lbs.st.message || ""
+                    color: page.cs.error
                     font.pixelSize: 12
+                    wrapMode: Text.Wrap
                 }
-                Text { visible: !!fm.st.connected && !!fm.st.error; width: parent.width; text: fm.st.error || ""; color: page.cs.error; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Text { visible: !!lbs.st.connected && !!lbs.st.error; width: parent.width; text: lbs.st.error || ""; color: page.cs.error; font.pixelSize: 12; wrapMode: Text.Wrap }
             }
         }
 

@@ -173,13 +173,13 @@ QtObject {
     function tileMenu(item, x, y, kind, key) { tileMenuRequested(item, x, y, kind, key) }
     function editAlbum(key) { editAlbumRequested(key) }
     function dialog(name, arg) { dialogRequested(name, arg) }
-    /// Last.fm's details of a track, an album or just an artist (an empty track / album leaves it out), and whether they
-    /// can be looked up (an API key is enough). [popups] counts the Last.fm popups open, which take the keys.
-    readonly property bool fmLookups: { try { return JSON.parse(Backend.lastfm).hasKeys === true } catch (e) { return false } }
+    /// ListenBrainz details of a track, an album or just an artist (an empty track / album leaves it out), and whether they
+    /// can be looked up (a signed-in account is needed: its token goes with every call). [popups] counts the ListenBrainz popups open, which take the keys.
+    readonly property bool lbLookups: { try { return JSON.parse(Backend.listenbrainz).connected === true } catch (e) { return false } }
     property int popups: 0
-    signal fmDetailsRequested(string artist, string track, string album)
+    signal lbDetailsRequested(string artist, string track, string album)
     signal searchRequested(string q)
-    function fmDetails(artist, track, album) { fmDetailsRequested(artist, track || "", album || "") }
+    function lbDetails(artist, track, album) { lbDetailsRequested(artist, track || "", album || "") }
     function searchFor(q) { searchRequested(q) }
 
     // ── the slow clock: one 24 fps timer for the drifting background (it steps on every other tick) ──

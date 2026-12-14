@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Harmony
 
-// A card: the scrobbles in the period as bars, the count above each and the time it covers under it, and the total
+// A card: the listens in the period as bars, the count above each and the time it covers under it, and the total
 // with how it compares with the period before.
 Rectangle {
     id: g
@@ -58,7 +58,7 @@ Rectangle {
             Text {
                 width: parent.width - (vs.visible ? vs.width + 12 : 0) - (total.visible ? total.width + 12 : 0)
                 anchors.baseline: total.visible ? total.baseline : undefined
-                text: "Scrobbles"
+                text: "Listens"
                 elide: Text.ElideRight
                 color: g.cs.fgSurface
                 font.pixelSize: Theme.titleMedium
@@ -93,7 +93,7 @@ Rectangle {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: "The scrobble graph could not be loaded: " + g.graph.error
+                text: "The listening graph could not be loaded: " + g.graph.error
                 color: g.cs.error
                 font.pixelSize: 12
             }

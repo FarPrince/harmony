@@ -11,7 +11,7 @@ ListView {
     property string kind: "tracks"
     property string arg: ""
     property bool wide: width > 700
-    readonly property var info: Backend.rev >= 0 && Backend.lastfm !== undefined ? JSON.parse(Backend.pageInfo(kind, arg)) : ({})
+    readonly property var info: Backend.rev >= 0 && Backend.listenbrainz !== undefined ? JSON.parse(Backend.pageInfo(kind, arg)) : ({})
     readonly property bool sortable: kind === "tracks"
     readonly property var parts: String(Theme.get("sort.tracks", "title:asc")).split(":")
     readonly property string sortKey: sortable ? parts[0] : ""
@@ -37,10 +37,10 @@ ListView {
     onArgChanged: Qt.callLater(restart)
     function restart() { reload(); contentY = originY; visited() } // a new page starts at its top
     Connections { target: Backend; function onRevChanged() { page.reload() } }
-    // Recently played and Most played from Last.fm: fetched again as they open when older than a little while, and
+    // Recently played and Most played from ListenBrainz: fetched again as they open when older than a little while, and
     // shown anew whenever the history changes
-    function visited() { if (showExtra) Backend.fmRefreshHistory(kind, false) }
-    Connections { target: Backend; enabled: page.showExtra; function onLastfmChanged() { page.reload() } }
+    function visited() { if (showExtra) Backend.lbRefreshHistory(kind, false) }
+    Connections { target: Backend; enabled: page.showExtra; function onListenbrainzChanged() { page.reload() } }
 
     header: Column {
         width: page.width
@@ -73,10 +73,10 @@ ListView {
                           { key: "plays", label: "Play count" }]
             }
             PillButton {
-                visible: page.info.lastfm === true
-                cs: page.cs; kind: "outlined"; icon: Icons.refresh; text: "Refresh from Last.fm"
+                visible: page.info.listenbrainz === true
+                cs: page.cs; kind: "outlined"; icon: Icons.refresh; text: "Refresh from ListenBrainz"
                 enabled_: !page.info.loading
-                onClicked: Backend.fmRefreshHistory(page.kind, true)
+                onClicked: Backend.lbRefreshHistory(page.kind, true)
             }
             PillButton {
                 visible: page.kind === "album"
@@ -84,11 +84,11 @@ ListView {
                 onClicked: Nav.editAlbum(page.arg)
             }
             PillButton {
-                visible: Nav.fmLookups && (page.kind === "album" || page.kind === "artist") && !page.info.missing
-                cs: page.cs; kind: "outlined"; icon: Icons.infoOutline; text: "Last.fm details"
+                visible: Nav.lbLookups && (page.kind === "album" || page.kind === "artist") && !page.info.missing
+                cs: page.cs; kind: "outlined"; icon: Icons.infoOutline; text: "ListenBrainz details"
                 onClicked: {
-                    if (page.kind === "artist") Nav.fmDetails(page.info.title, "", "")
-                    else Nav.fmDetails(page.info.links && page.info.links.length ? page.info.links[0] : page.info.artist, "", page.info.title)
+                    if (page.kind === "artist") Nav.lbDetails(page.info.title, "", "")
+                    else Nav.lbDetails(page.info.links && page.info.links.length ? page.info.links[0] : page.info.artist, "", page.info.title)
                 }
             }
         }
@@ -212,8 +212,8 @@ ListView {
         required property bool now
         width: page.width
         height: 60
-        // a Last.fm entry with no file here
-        FmRow {
+        // a ListenBrainz entry with no file here
+        LbRow {
             visible: !cell.local
             x: 16
             width: page.width - 32
@@ -227,8 +227,8 @@ ListView {
             bold: cell.now
             showExtra: page.showExtra
             wide: page.wide
-            clickable: Nav.fmLookups
-            onClicked: Nav.fmDetails(cell.artist, cell.title, cell.album)
+            clickable: Nav.lbLookups
+            onClicked: Nav.lbDetails(cell.artist, cell.title, cell.album)
         }
         TrackRow {
             visible: cell.local
