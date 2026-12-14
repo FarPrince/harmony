@@ -152,7 +152,7 @@ Flickable {
                 model: page.folders.lyrics
                 delegate: FolderRow { icon: Icons.lyrics; onRemove: Backend.removeLyricsFolder(modelData) }
             }
-            Toggle { title: "Look for lyrics files (.lrc / .txt) on this computer"; key: "lyricsFiles"; last: true }
+            Toggle { title: "Look for lyrics files (.lrc / .lyricsfile / .txt) on this computer"; key: "lyricsFiles"; last: true }
         }
 
         Section { text: "Configure visible tabs" }
