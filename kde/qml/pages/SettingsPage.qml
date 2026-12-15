@@ -46,6 +46,10 @@ Flickable {
     }
 
     component Input: TextField {
+        // the stored value; the text follows it only when it changes, so a re-read does not undo what is being typed
+        property string stored: ""
+        onStoredChanged: text = stored
+        Component.onCompleted: text = stored
         width: parent ? parent.width : 400
         color: page.cs.fgSurface
         placeholderTextColor: page.cs.fgSurfaceVariant
@@ -449,7 +453,7 @@ Flickable {
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
                 }
-                Input { id: fmKey; visible: !fms.st.connected; placeholderText: "API key"; text: fms.st.apiKey || "" }
+                Input { id: fmKey; visible: !fms.st.connected; placeholderText: "API key"; stored: fms.st.apiKey || "" }
                 Input { id: fmSecret; visible: !fms.st.connected; echoMode: TextInput.Password; placeholderText: fms.st.hasSecret ? "Shared secret (stored)" : "Shared secret" }
                 Row {
                     visible: !fms.st.connected
@@ -480,7 +484,7 @@ Flickable {
                 spacing: 10
                 Input {
                     placeholderText: fms.st.logDefault || ""
-                    text: fms.st.logPath || ""
+                    stored: fms.st.logPath || ""
                     onEditingFinished: if (text !== (fms.st.logPath || "")) Theme.set("scrobblelog.path", text.trim())
                 }
                 Text {

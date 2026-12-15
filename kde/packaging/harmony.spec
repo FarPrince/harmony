@@ -26,8 +26,8 @@ Recommends:     qt6-qtimageformats%{?_isa}
 
 %description
 Harmony is a Linux desktop music player with a Qt Quick interface and a Rust core. It plays your local library with
-libmpv, shows synced lyrics, follows the desktop accent color, supports MPRIS media keys and optional Last.fm
-scrobbling, charts and reports, and uses a Material 3 Expressive design.
+libmpv, shows synced lyrics, follows the desktop accent color, supports MPRIS media keys, scrobbles to Last.fm,
+ListenBrainz and a local log, shows ListenBrainz charts, and uses a Material 3 Expressive design.
 
 %prep
 %setup -q -n %{name}-%{version}
@@ -47,6 +47,12 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Tue Dec 15 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.0-1
+- Every play is scrobbled to Last.fm, ListenBrainz and a local JSONL log, each with its own switch and retry queue
+- Charts, Recently played, Most played and details now come from ListenBrainz; custom ranges and the Last.fm report are gone, and an Insights view is new
+- Lyricsfile (.lyricsfile) lyrics are read
+- A queue restored paused no longer sends "now playing" or submits its play again
+
 * Mon Dec 14 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.2.2-1
 - Artist pictures: only http(s) picture URLs are fetched, and curl is limited to http(s) including redirects
 - Qt 6.12: the package no longer requires Qt_6.12_PRIVATE_API

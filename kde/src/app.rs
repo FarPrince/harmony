@@ -411,8 +411,11 @@ impl App {
                     self.load_lyrics(t);
                     self.update_dynamic_seed();
                     self.shown_position = self.player.as_ref().map_or(0.0, |p| p.position);
-                    self.lb_now_playing(t);
-                    self.fm_now_playing(t);
+                    // a queue restored paused is not playing
+                    if self.player.as_ref().is_some_and(|p| p.playing()) {
+                        self.lb_now_playing(t);
+                        self.fm_now_playing(t);
+                    }
                 }
                 Effect::CountPlay(t) => {
                     if t < self.lib.tracks.len() {
