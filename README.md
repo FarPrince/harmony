@@ -1,26 +1,40 @@
-# Harmony
+<h1 align="center">Harmony</h1>
 
-A local music player for the Linux desktop, with a Qt Quick interface and a Rust core ([cxx-qt](https://github.com/KDAB/cxx-qt) joins the two), in **Material 3 Expressive**. Developed on Fedora KDE (Wayland); **Linux only**.
+<p align="center">
+  <b>A local music player for the Linux desktop, in Material 3 Expressive.</b><br>
+  Qt Quick interface over a Rust core. Developed on Fedora KDE (Wayland). Linux only.
+</p>
 
-Playback uses libmpv, tags are read with lofty, and your library is stored as JSON in `~/.local/share/harmony`.
+<!-- TODO screenshots: docs/images/library.png and docs/images/now-playing.png (run the app with `--size WxH`, see kde/README.md) -->
 
-Up to 1.2.0 Harmony was a Flutter app. From 2.0.0 it is the Qt port in [`kde/`](kde/README.md), which does everything
-the Flutter app did with 3–5 times less GPU use, and reads the same data folder: upgrading keeps your library, queue,
-settings and Last.fm sign-in. The Flutter code is in the history, up to the `v1.2.0` tag.
+Playback uses libmpv, tags are read with lofty, and your library is stored as JSON in `~/.local/share/harmony`. Your library and lyrics stay on your machine. The network is used only for the extras you turn on (ListenBrainz, Last.fm, artist pictures).
+
+## Highlights
+
+- **Library:** tracks, albums, artists, genres, recently added, recently played and most played, with live search and sortable lists.
+- **Queue and audio:** drag to reorder, crossfade, ReplayGain, speed, pitch and a volume boost up to 300%, plus an **Audio info** view of the signal path.
+- **Local lyrics:** from tags, `.lrc`, `.lyricsfile` and `.txt`, with synced scrolling. Nothing touches the network.
+- **Now playing:** animated frosty background, clickable artist and album, lyrics and queue in one pane.
+- **Desktop integration:** MPRIS 2 (media keys, Plasma widget, `playerctl`), stays awake while playing, follows your Plasma accent.
+- **Listening stats:** ListenBrainz listens, charts and insights, optional Last.fm scrobbling and a local scrobble log.
+- **Tag editor** for title, artist, album, genre, year, track, disc and cover art.
 
 ## Install
 
-**RPM (Fedora, x86_64)**: download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it, or upgrade a 1.x install with it:
+**Fedora (x86_64 RPM):** download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases), then:
 
 ```bash
 sudo dnf install ./harmony-2.3.0-1.fc45.x86_64.rpm
 ```
 
-It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 45 and tied to its Qt version; other Fedora releases need a rebuild (see [Packaging](#packaging)). It installs a `harmony` command, a menu entry and the icon.
+It pulls in Qt 6, libmpv and curl, and adds a `harmony` command, a menu entry and the icon. The RPM is built on Fedora 45 and tied to its Qt version, so other Fedora releases need a rebuild (see [Packaging](#packaging)). Then add your music in **Settings → Library**.
 
-**From source**: see [kde/README.md](kde/README.md#build-and-run). Add music in **Settings → Library**.
+**From source:** see [kde/README.md](kde/README.md#build-and-run).
 
-## Features
+Up to 1.2.0 Harmony was a Flutter app. From 2.0.0 it is the Qt port in [`kde/`](kde/README.md), with 3–5 times less GPU use, and it reads the same data folder, so upgrading keeps your library, queue, settings and Last.fm sign-in. The Flutter code is in the history, up to the `v1.2.0` tag.
+
+<details>
+<summary><h2>Features</h2></summary>
 
 - **Library**: tracks, albums, artists, genres, recently added, recently played and most played (each tab can be hidden in Settings), live search, sortable lists, a collapsible sidebar (it hides itself in Now playing). Artist tags such as "RAYE, Al Green" are split and linked separately. Refresh (new and deleted files) and Reindex (rebuild), optionally on launch. Settings shows library statistics.
 - **Select several**: Ctrl+click picks tracks, albums, artists or genres (or a mix, on the search page), Shift+click picks a range, and album, artist and genre tiles show a check box on hover. A bar at the bottom plays, shuffles, plays next or adds them all to the queue; right-clicking something picked opens the same actions. Esc or a new page clears the selection.
@@ -68,6 +82,8 @@ They are ignored while you type in a field or a dialog is open.
 
 **Left out on purpose:** Discord Rich Presence, a Plus subscription, playlists, favorites, other languages (English only, American spelling).
 **Not supported:** Windows, macOS and Android.
+
+</details>
 
 ## Packaging
 
