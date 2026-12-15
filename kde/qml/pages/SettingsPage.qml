@@ -45,6 +45,16 @@ Flickable {
         MSwitch { id: sw; cs: page.cs; checked: Theme.get(tg.key, tg.def); onToggled: (on) => Theme.set(tg.key, on) }
     }
 
+    component Input: TextField {
+        width: parent ? parent.width : 400
+        color: page.cs.fgSurface
+        placeholderTextColor: page.cs.fgSurfaceVariant
+        font.pixelSize: Theme.body
+        selectByMouse: true
+        leftPadding: 14
+        background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
+    }
+
     // a library or lyrics folder: its icon, the path, a remove button
     component FolderRow: SettingsRow {
         id: fr
@@ -392,6 +402,95 @@ Flickable {
                     wrapMode: Text.Wrap
                 }
                 Text { visible: !!lbs.st.connected && !!lbs.st.error; width: parent.width; text: lbs.st.error || ""; color: page.cs.error; font.pixelSize: 12; wrapMode: Text.Wrap }
+            }
+        }
+
+        Section { text: "Last.fm" }
+        // the user's own API account: sign-in in two steps, then only scrobbles and "now playing"
+        Box {
+            id: fms
+            first: true
+            last: true
+            height: fmCol.height + 32
+            readonly property var st: JSON.parse(Backend.scrobbling || "{}")
+            Column {
+                id: fmCol
+                x: 16
+                y: 16
+                width: parent.width - 32
+                spacing: 10
+                Row {
+                    visible: !!fms.st.connected
+                    width: parent.width
+                    spacing: 8
+                    Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.checkCircle; size: 24; color: page.cs.primary }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 32 - fmDisc.width - 8
+                        text: "Connected as " + (fms.st.user || "")
+                        color: page.cs.fgSurface
+                        font.pixelSize: Theme.body
+                        elide: Text.ElideRight
+                    }
+                    PillButton { id: fmDisc; cs: page.cs; kind: "outlined"; text: "Disconnect"; h: 40; onClicked: Backend.fmDisconnect() }
+                }
+                Toggle { visible: !!fms.st.connected; x: -16; width: parent.width + 32; title: "Scrobble and send “now playing”"; key: "lastfm.enabled" }
+                Text {
+                    visible: !!fms.st.connected && fms.st.pending > 0
+                    text: fms.st.pending + (fms.st.pending === 1 ? " scrobble waiting to be sent" : " scrobbles waiting to be sent")
+                    color: page.cs.fgSurfaceVariant
+                    font.pixelSize: Theme.body
+                }
+                Text {
+                    visible: !fms.st.connected
+                    width: parent.width
+                    text: "Enter the API key and shared secret of your Last.fm API account, connect, approve Harmony in the browser and press Finish."
+                    color: page.cs.fgSurfaceVariant
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
+                Input { id: fmKey; visible: !fms.st.connected; placeholderText: "API key"; text: fms.st.apiKey || "" }
+                Input { id: fmSecret; visible: !fms.st.connected; echoMode: TextInput.Password; placeholderText: fms.st.hasSecret ? "Shared secret (stored)" : "Shared secret" }
+                Row {
+                    visible: !fms.st.connected
+                    spacing: 8
+                    PillButton {
+                        cs: page.cs
+                        text: "Connect"
+                        enabled_: !fms.st.busy && fmKey.text.trim() !== "" && (fms.st.hasSecret || fmSecret.text.trim() !== "")
+                        onClicked: Backend.fmConnect(fmKey.text, fmSecret.text)
+                    }
+                    PillButton { visible: !!fms.st.approving; cs: page.cs; kind: "outlined"; text: "Finish"; enabled_: !fms.st.busy; onClicked: Backend.fmFinish() }
+                }
+                Text { visible: !!fms.st.message; width: parent.width; text: fms.st.message || ""; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Text { visible: !!fms.st.error; width: parent.width; text: fms.st.error || ""; color: page.cs.error; font.pixelSize: 12; wrapMode: Text.Wrap }
+            }
+        }
+
+        Section { text: "Scrobble log" }
+        Toggle { title: "Add each play to a local file"; subtitle: "One JSON line a play, in Pano Scrobbler's export format."; key: "scrobblelog.enabled"; first: true }
+        Box {
+            last: true
+            height: logCol.height + 32
+            Column {
+                id: logCol
+                x: 16
+                y: 16
+                width: parent.width - 32
+                spacing: 10
+                Input {
+                    placeholderText: fms.st.logDefault || ""
+                    text: fms.st.logPath || ""
+                    onEditingFinished: if (text !== (fms.st.logPath || "")) Theme.set("scrobblelog.path", text.trim())
+                }
+                Text {
+                    visible: !!fms.st.logError
+                    width: parent.width
+                    text: (fms.st.logError || "") + " (" + fms.st.logPending + " waiting)"
+                    color: page.cs.error
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
             }
         }
 

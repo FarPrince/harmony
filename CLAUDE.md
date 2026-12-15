@@ -8,7 +8,7 @@ history. User-facing docs: `README.md` (features, install) and `kde/README.md` (
 
 ```
 kde/src/core/   pure Rust, no Qt: library and tags (lofty), queue, player (libmpv, two players for crossfade),
-                lyrics and their matching, Material colors, D-Bus (MPRIS, accent portal, inhibit), ListenBrainz (listens, stats, details)
+                lyrics and their matching, Material colors, D-Bus (MPRIS, accent portal, inhibit), ListenBrainz (listens, stats, details), Last.fm (scrobbles only), the local scrobble log
 kde/src/app.rs  App: the whole app state and behavior, still without Qt (kde/src/app/: charts, report)
 kde/src/bridge.rs  the Backend QML singleton and the list models; sync() copies App's state into Qt properties
 kde/qml/        Theme (colors, type, motion, settings), Nav (pages, history, clocks), Main (the window), pages,
@@ -41,7 +41,7 @@ scripts/, kde/scripts/  icon and test-music generators, install, RPM build, GPU 
   drop a stored key without reading the old one too.
 - Settings live in `config.json`. QML reads them with `Theme.get(key, default)` and writes them with
   `Theme.set(key, value)`. Every write re-sends the settings to QML, so group values written together into one key.
-  The saved queue (`queue`) and the listen backlog (`listenbrainz.queue`) and the token (`listenbrainz.token`) are kept out of the copy QML sees.
+  The saved queue (`queue`), the backlogs (`listenbrainz.queue`, `lastfm.queue`) and the credentials (`listenbrainz.token`, `lastfm.secret`, `lastfm.session`) are kept out of the copy QML sees.
 - `library.json` and `config.json` are written on the saver thread (`App::write_library`, `App::write_config`);
   `App::flush` drains it before the final synchronous writes on quit.
 - Don't add QML properties named after `Item`'s own (for example `top`): Qt 6.12 marks some of them final and the

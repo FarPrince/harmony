@@ -10,6 +10,7 @@ use crate::core::lrc::Lyrics;
 use crate::core::model::{fmt_time, Track};
 use crate::core::mpv::Event;
 use crate::core::palette;
+use crate::core::scrobble_log::{self, ScrobbleLog};
 use crate::core::player::{Effect, Player, ReplayGain};
 use crate::core::queue::Repeat;
 use crate::core::store::Store;
@@ -20,6 +21,7 @@ use std::sync::{Arc, Mutex};
 
 mod charts;
 mod listenbrainz;
+mod scrobble;
 
 pub type Job = Box<dyn FnOnce(&mut App) + Send>;
 pub type Post = Arc<dyn Fn(Job) + Send + Sync>;
@@ -97,6 +99,15 @@ pub struct App {
     /// ListenBrainz: what Settings shows changed (lb_rev), the queue being sent (and whether to go again after), the
     /// sign-in under way (and what to tell the user), the last submitting error and the profile totals.
     pub lb_rev: i32,
+    fm_flushing: bool,
+    fm_again: bool,
+    fm_busy: bool,
+    /// The sign-in token waiting for the user's approval on last.fm.
+    fm_token: Option<String>,
+    fm_message: Option<String>,
+    fm_error: Option<String>,
+    log: ScrobbleLog,
+    log_status: scrobble_log::Status,
     lb_flushing: bool,
     lb_again: bool,
     lb_busy: bool,
@@ -156,6 +167,13 @@ impl App {
                 }
             }
         });
+        let p = post.clone();
+        let log = ScrobbleLog::start(lib.store.dir.clone(), move |status| {
+            p(Box::new(move |a: &mut App| {
+                a.log_status = status;
+                a.lb_changed();
+            }))
+        });
         let mut app = App {
             lib,
             player: None,
@@ -200,6 +218,14 @@ impl App {
             toast: String::new(),
             toast_rev: 0,
             lb_rev: 0,
+            fm_flushing: false,
+            fm_again: false,
+            fm_busy: false,
+            fm_token: None,
+            fm_message: None,
+            fm_error: None,
+            log,
+            log_status: Default::default(),
             lb_flushing: false,
             lb_again: false,
             lb_busy: false,
@@ -262,9 +288,9 @@ impl App {
             }
         }
         app.restoring = false;
-        app.lb_migrate_queue();
+        app.lb_migrate();
         app.lb_load_cached_stats();
-        app.lb_flush(); // anything queued while offline
+        app.retry_scrobbles(); // anything queued while offline
         app.lb_load_cached_history();
         app.lb_refresh_history_if_stale(5 * 60, false);
         app.index_lyrics();
@@ -352,6 +378,7 @@ impl App {
         if self.saver.send(Save::Drain(done)).is_ok() {
             let _ = wait.recv();
         }
+        self.log.drain();
         self.lib.save_config();
         self.lib.save_library();
     }
@@ -385,6 +412,7 @@ impl App {
                     self.update_dynamic_seed();
                     self.shown_position = self.player.as_ref().map_or(0.0, |p| p.position);
                     self.lb_now_playing(t);
+                    self.fm_now_playing(t);
                 }
                 Effect::CountPlay(t) => {
                     if t < self.lib.tracks.len() {
@@ -392,7 +420,7 @@ impl App {
                         self.save_soon();
                     }
                 }
-                Effect::Scrobble(t, started) => self.lb_scrobble(t, started),
+                Effect::Scrobble(t, started_ms) => self.scrobble(t, started_ms),
             }
         }
     }

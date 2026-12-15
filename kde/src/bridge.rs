@@ -86,6 +86,7 @@ pub mod qobject {
         #[qproperty(i32, toast_rev)]
         #[qproperty(QString, toast_text)]
         #[qproperty(QString, listenbrainz)]
+        #[qproperty(QString, scrobbling)]
         #[qproperty(i32, lb_info_rev)]
         #[qproperty(i32, charts_rev)]
         #[qproperty(i32, raise_rev)]
@@ -220,6 +221,17 @@ pub mod qobject {
         fn toast(self: Pin<&mut Backend>, msg: &QString);
 
         // ListenBrainz (Settings): the state is the `listenbrainz` property (JSON)
+        /// Last.fm's sign-in: asks for a token and opens the approval page (an empty secret keeps the stored one);
+        /// fmFinish turns the approved token into a session.
+        #[qinvokable]
+        #[cxx_name = "fmConnect"]
+        fn fm_connect(self: Pin<&mut Backend>, api_key: &QString, secret: &QString);
+        #[qinvokable]
+        #[cxx_name = "fmFinish"]
+        fn fm_finish(self: Pin<&mut Backend>);
+        #[qinvokable]
+        #[cxx_name = "fmDisconnect"]
+        fn fm_disconnect(self: Pin<&mut Backend>);
         /// Signs in with the token from listenbrainz.org/settings.
         #[qinvokable]
         #[cxx_name = "lbConnect"]
@@ -463,6 +475,7 @@ pub struct BackendRust {
     toast_rev: i32,
     toast_text: QString,
     listenbrainz: QString,
+    scrobbling: QString,
     lb_info_rev: i32,
     charts_rev: i32,
     raise_rev: i32,
@@ -522,7 +535,7 @@ struct Snapshot {
     toast: Option<(i32, String)>,
     raise: bool,
     quit: bool,
-    lb: Option<(i32, String)>,
+    lb: Option<(i32, String, String)>,
     lb_info_rev: i32,
     charts_rev: i32,
 }
@@ -628,13 +641,13 @@ impl qobject::Backend {
                     .lib
                     .cfg
                     .iter()
-                    .filter(|(k, _)| !matches!(k.as_str(), "queue" | "lastfm.queue" | "listenbrainz.queue" | "listenbrainz.token"))
+                    .filter(|(k, _)| !matches!(k.as_str(), "queue" | "lastfm.queue" | "lastfm.secret" | "lastfm.session" | "listenbrainz.queue" | "listenbrainz.token"))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 s.cfg = Some(Value::Object(shown).to_string());
             }
             if Some(a.lb_rev) != seen_lb || a.cfg_rev != seen_cfg {
-                s.lb = Some((a.lb_rev, a.lb_json()));
+                s.lb = Some((a.lb_rev, a.lb_json(), a.scrobbling_json()));
             }
             if a.toast_rev != seen_toast {
                 s.toast = Some((a.toast_rev, a.toast.clone()));
@@ -707,9 +720,10 @@ impl qobject::Backend {
         }
         b.as_mut().set_lyric_line(s.lyric_line);
         b.as_mut().set_window_active(s.window_active);
-        if let Some((rev, fm)) = s.lb {
+        if let Some((rev, fm, sc)) = s.lb {
             b.as_mut().rust_mut().seen_lb = Some(rev);
             b.as_mut().set_listenbrainz(qs(&fm));
+            b.as_mut().set_scrobbling(qs(&sc));
         }
         b.as_mut().set_lb_info_rev(s.lb_info_rev);
         b.as_mut().set_charts_rev(s.charts_rev);
@@ -1183,6 +1197,22 @@ impl qobject::Backend {
     fn charts_select(self: Pin<&mut Self>, mode: &QString, period: &QString) {
         let (m, p) = (mode.to_string(), period.to_string());
         with(|a| a.charts_select(&m, &p));
+        self.sync();
+    }
+
+    fn fm_connect(self: Pin<&mut Self>, api_key: &QString, secret: &QString) {
+        let (k, s) = (api_key.to_string(), secret.to_string());
+        with(|a| a.fm_connect(&k, &s));
+        self.sync();
+    }
+
+    fn fm_finish(self: Pin<&mut Self>) {
+        with(|a| a.fm_finish());
+        self.sync();
+    }
+
+    fn fm_disconnect(self: Pin<&mut Self>) {
+        with(|a| a.fm_disconnect());
         self.sync();
     }
 
