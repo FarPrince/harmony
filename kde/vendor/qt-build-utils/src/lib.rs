@@ -385,9 +385,11 @@ impl QtBuild {
                 qmldir_path: qmldir_file_path.clone(),
                 qmldir_qrc_path: qrc_path.clone(),
             };
+            // One tool for every run, so its --help probes happen once per module, not once per file.
+            let qmlcachegen = QtToolQmlCacheGen::new(self.qt_installation.as_ref());
             let mut qml_resource_paths = Vec::new();
             for file in qml_files {
-                let result = QtToolQmlCacheGen::new(self.qt_installation.as_ref())
+                let result = qmlcachegen
                     .compile(qml_cache_args.clone(), file.get_path());
                 qmlcachegen_file_paths.push(result.qml_cache_path);
                 qml_resource_paths.push(result.qml_resource_path);
@@ -396,7 +398,7 @@ impl QtBuild {
             // If there are no QML files there is nothing for qmlcachegen to run with
             if !qml_files.is_empty() {
                 qmlcachegen_file_paths.push(
-                    QtToolQmlCacheGen::new(self.qt_installation.as_ref())
+                    qmlcachegen
                         .compile_loader(qml_cache_args.clone(), &qml_resource_paths),
                 );
             }

@@ -13,10 +13,10 @@ settings and Last.fm sign-in. The Flutter code is in the history, up to the `v1.
 **RPM (Fedora, x86_64)**: download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases) and install it, or upgrade a 1.x install with it:
 
 ```bash
-sudo dnf install ./harmony-2.2.0-1.fc44.x86_64.rpm
+sudo dnf install ./harmony-2.3.0-1.fc45.x86_64.rpm
 ```
 
-It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 44 and tied to its Qt version; other Fedora releases need a rebuild (see [Packaging](#packaging)). It installs a `harmony` command, a menu entry and the icon.
+It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 45 and tied to its Qt version; other Fedora releases need a rebuild (see [Packaging](#packaging)). It installs a `harmony` command, a menu entry and the icon.
 
 **From source**: see [kde/README.md](kde/README.md#build-and-run). Add music in **Settings → Library**.
 
@@ -30,7 +30,8 @@ It pulls in Qt 6, libmpv and curl. The RPM is built on Fedora 44 and tied to its
 - **Now playing**: an animated frosty background (or a gradient, or your own images), animated track transitions, clickable artist, album and genre, and lyrics settings (size range, alignment, any installed font, palette, auto-open, audio format line). Lyrics and Queue share one pane.
 - **MPRIS 2**: media keys, the KDE Plasma media widget, the lock screen and `playerctl`.
 - **Stays awake**: while music plays the computer does not go to sleep, and with the window focused the screen does not lock or blank either (through the freedesktop Inhibit portal). With another window focused the screen blanks and locks as usual and the music keeps playing; nothing is blocked while paused.
-- **ListenBrainz**: paste your user token (listenbrainz.org/settings). Now playing, listens at half the track length or 4 minutes, and an offline retry queue. Optionally Recently played and Most played show your ListenBrainz history. (Last.fm moved everything but scrobbling behind a paid API key in December 2026, so Harmony moved to ListenBrainz; plays still waiting in the old Last.fm queue are sent to ListenBrainz.)
+- **ListenBrainz**: paste your user token (listenbrainz.org/settings). Now playing, listens at half the track length or 4 minutes, and an offline retry queue. Optionally Recently played and Most played show your ListenBrainz history. (Last.fm moved everything but scrobbling behind a paid API key in December 2026, so Harmony moved to ListenBrainz; Scrobbling to it is still free.)
+- **Scrobbling**: every play also goes to **Last.fm** (your own API key and secret, connected in Settings: now playing and scrobbles, with its own retry queue) and to a **local log**, `~/.local/share/harmony/scrobbles.jsonl` or the file set in Settings, one JSON line a play in Pano Scrobbler's export format. Last.fm, ListenBrainz and the log are switched on separately, work in the background and do not wait for or depend on each other. What cannot be sent or written (up to 500 plays each) is kept on disk and retried every 5 minutes, with the next play and at the next start. If another scrobbler such as Pano also watches Harmony, turn Harmony off there, or every play is recorded twice.
 - **Charts** (needs a ListenBrainz token): your top tracks, albums and artists for this week, month or year, the last ones, or all time, how far each moved since the period before (for the current week, month and year), the listens as a bar graph and a cloud of your top genres. A chart opens on the whole page from its header. **Insights** adds when you listen (weekday by hour), genres through the day, the era your music is from, how your top artists came and went, where they are from, and ListenBrainz's own Year in Music.
 - **ListenBrainz details** for a track, an artist or an album: tags and length, an artist's origin, listeners and listens, and its top tracks and albums. (ListenBrainz has no article text, similar artists or per-song counts for you.)
 - **Artist pictures**: a local `artist.jpg`/`folder.jpg` first, else Deezer's public search (exact name match only, cached).
@@ -86,5 +87,5 @@ scripts/         icon and sample-music generators, and with-private-bus.sh for t
 
 ## Notes
 
-- The ListenBrainz token is stored in `~/.local/share/harmony/config.json` in plain text.
+- The Last.fm secret and session, and the ListenBrainz token, are stored in `~/.local/share/harmony/config.json` in plain text.
 - No license has been chosen for this project yet.

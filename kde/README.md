@@ -4,7 +4,7 @@ Harmony since 2.0.0: its UI on Qt Quick, the toolkit KDE Plasma itself is built 
 ([cxx-qt](https://github.com/KDAB/cxx-qt) bridges the two). It replaced the Flutter app (in the history up to `v1.2.0`),
 keeping its Material 3 Expressive look and features, and reads and writes the same files (`~/.local/share/harmony`:
 `library.json`, `config.json`, `covers/`, `artists/` and the ListenBrainz caches), so an upgrade keeps the library, the queue,
-the settings (the Last.fm sign-in is no longer used and stays in `config.json` untouched; sign in to ListenBrainz in Settings).
+the settings and the Last.fm sign-in, which is used for scrobbling only (sign in to ListenBrainz in Settings for charts and history).
 
 The point of the port is drawing cost. Flutter redraws the whole window for every frame. Qt Quick keeps a retained
 scene graph: an unchanged frame costs nothing, and a moving wave only moves an already uploaded layer.
@@ -41,15 +41,16 @@ Audio info, the ListenBrainz API, the charts and the insights).
 ```
 src/core/     library (lofty tags, covers, scanning), lyrics and their matching, queue, player (libmpv),
               Material colors (material-colors), MPRIS / accent portal / inhibit (zbus), artist pictures,
-              ListenBrainz (the API, the charts, the insights and the details)
-src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts and the report)
+              ListenBrainz (the API, the charts, the insights and the details), Last.fm scrobbling and the local
+              scrobble log
+src/app.rs    the app's state and behavior, apart from Qt (src/app/: the charts, ListenBrainz and scrobbling)
 src/bridge.rs the Backend singleton and the list models QML sees
 qml/          Theme, Nav (pages, history, selection, the slow and frame clocks), the shell, pages, Now playing, panels
 shaders/      the rounded cover corners, the frosty background and the lyrics / queue edge fade (compiled to .qsb at
               build time; the .qsb files are committed too)
 packaging/    the RPM spec and the desktop entry
 scripts/      install.sh, build-rpm.sh, gpu-sample.sh and hidden-session.sh for measuring (see LOCAL-TEST.md), and
-              fake-listenbrainz.py, a stand-in server with made-up data (`HARMONY_LISTENBRAINZ=http://127.0.0.1:8765/1/`)
+              fake-listenbrainz.py, a stand-in server with made-up data (`HARMONY_LISTENBRAINZ=http://127.0.0.1:8765/1/`; `HARMONY_LASTFM` does the same for Last.fm's address)
 ```
 
 ## What is ported
@@ -69,6 +70,7 @@ Everything the Flutter app does:
   (size range, alignment, any installed font).
 - Now playing: the frosty animated background, the gradient or your own images, cover, links to the artist, album and
   genre, the audio format line, Lyrics | Queue, and the cover and title flying in from the play bar.
+- Scrobbling: each play goes to Last.fm, ListenBrainz and a local JSONL log, each with its own retry queue.
 - ListenBrainz, with your token from listenbrainz.org/settings: submitting listens and now playing, an offline queue,
   the profile in Settings; Recently played and Most played from your whole ListenBrainz history, matched to library
   files; the details popup for a track, artist or album; the Charts tab (this week, month or year, the last ones or

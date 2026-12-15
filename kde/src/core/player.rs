@@ -20,8 +20,17 @@ pub enum Effect {
     TrackStarted(usize),
     /// The local play count rises (75% of the track heard).
     CountPlay(usize),
-    /// Half the track (at most 4 min) has played: the Last.fm scrobble point; with when it started (epoch s).
+    /// Half the track (at most 4 min) has played: the Last.fm scrobble point; with when it started (epoch ms).
     Scrobble(usize, i64),
+}
+
+/// The second of a track of [dur] seconds at which it counts as a listen: half of it, at most 4 minutes.
+fn listen_point(dur: f64) -> f64 {
+    if dur >= 1.0 {
+        (dur / 2.0).floor().clamp(0.0, 240.0)
+    } else {
+        240.0
+    }
 }
 
 pub struct Player {
@@ -397,11 +406,16 @@ impl Player {
         }
         self.paused = !autoplay;
         self.loaded = true;
-        self.mark_start(t)
+        let fx = self.mark_start(t);
+        // restored past the listen point: that play was submitted before the app closed, not again now
+        if start > 0.0 && start >= listen_point((self.length_of)(t)) {
+            self.scrobbled_for = Some(t);
+        }
+        fx
     }
 
     fn mark_start(&mut self, t: usize) -> Vec<Effect> {
-        self.started_at = super::model::now_ms() / 1000;
+        self.started_at = super::model::now_ms();
         self.scrobbled_for = None;
         vec![Effect::TrackStarted(t)]
     }
@@ -485,11 +499,7 @@ impl Player {
             return out;
         };
         let dur = self.duration;
-        let need = if dur >= 1.0 {
-            (dur / 2.0).floor().clamp(0.0, 240.0)
-        } else {
-            240.0
-        };
+        let need = listen_point(dur);
         if self.scrobbled_for != Some(t) && (self.length_of)(t) > 30.0 && secs.floor() >= need {
             self.scrobbled_for = Some(t);
             out.push(Effect::Scrobble(t, self.started_at));

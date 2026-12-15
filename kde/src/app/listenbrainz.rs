@@ -24,36 +24,13 @@ impl App {
     pub(super) fn lb_user(&self) -> String {
         self.lib.cfg_str("listenbrainz.user", "")
     }
-    fn lb_queue(&self) -> Vec<Pending> {
-        self.lib
-            .cfg
-            .get("listenbrainz.queue")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or_default()
-    }
-    fn lb_save_queue(&mut self, q: &[Pending]) {
-        let v = serde_json::to_value(&q[..q.len().min(500)]).unwrap_or(Value::Array(vec![]));
-        self.cfg_set("listenbrainz.queue", v);
-    }
-    /// The plays the Last.fm version could not send yet are plays like any other: they are sent to ListenBrainz.
-    pub(super) fn lb_migrate_queue(&mut self) {
-        // the two switches carry over too: someone who turned submitting or history off keeps it off
-        for k in ["enabled", "history"] {
-            let (old, new) = (format!("lastfm.{k}"), format!("listenbrainz.{k}"));
-            if let (Some(v), None) = (self.lib.cfg.get(&old).and_then(Value::as_bool), self.lib.cfg.get(&new)) {
-                self.cfg_set(&new, json!(v));
-            }
+    /// The switch for reading history carries over from the Last.fm version: someone who turned it off keeps it off.
+    pub(super) fn lb_migrate(&mut self) {
+        if let (Some(v), None) = (self.lib.cfg.get("lastfm.history").and_then(Value::as_bool), self.lib.cfg.get("listenbrainz.history")) {
+            self.cfg_set("listenbrainz.history", json!(v));
         }
-        let old: Vec<Pending> = self.lib.cfg.get("lastfm.queue").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-        if old.is_empty() {
-            return;
-        }
-        let mut q = self.lb_queue();
-        q.extend(old);
-        self.lb_save_queue(&q);
-        self.cfg_set("lastfm.queue", json!([]));
     }
-    fn lb_changed(&mut self) {
+    pub(super) fn lb_changed(&mut self) {
         self.lb_rev += 1;
     }
 
@@ -202,7 +179,7 @@ impl App {
         json!({
             "connected": self.lb_connected(),
             "user": self.lb_user(),
-            "pending": self.lb_queue().len(),
+            "pending": self.queue("listenbrainz.queue").len(),
             "busy": self.lb_busy,
             "message": self.lb_message,
             "error": self.lb_error,
@@ -287,24 +264,14 @@ impl App {
         });
     }
 
-    /// The track passed its listen point (half its length or 4 minutes): queued, then sent.
-    pub(super) fn lb_scrobble(&mut self, t: usize, started: i64) {
+    /// The play is queued for ListenBrainz, then sent.
+    pub(super) fn lb_scrobble(&mut self, play: Pending) {
         if !self.lib.cfg_bool("listenbrainz.enabled", true) || !self.lb_connected() {
             return;
         }
-        let Some(tr) = self.lib.tracks.get(t) else { return };
-        if tr.duration <= 30.0 {
-            return;
-        }
-        let mut q = self.lb_queue();
-        q.push(Pending {
-            artist: tr.artist.clone(),
-            track: tr.title.clone(),
-            album: tr.album.clone(),
-            timestamp: started,
-            duration: tr.duration.round() as i64,
-        });
-        self.lb_save_queue(&q);
+        let mut q = self.queue("listenbrainz.queue");
+        q.push(play);
+        self.save_scrobble_queue("listenbrainz.queue", &q);
         self.lb_changed();
         self.lb_flush();
     }
@@ -319,12 +286,12 @@ impl App {
         if !self.lb_connected() {
             return;
         }
-        let q = self.lb_queue();
-        if q.is_empty() {
+        let mut sent = self.queue("listenbrainz.queue");
+        sent.truncate(50);
+        if sent.is_empty() {
             return;
         }
-        let n = q.len().min(50);
-        let body = listenbrainz::submit_body(&q[..n]);
+        let body = listenbrainz::submit_body(&sent);
         self.lb_flushing = true;
         self.lb_call(move |c| c.post("submit-listens", &body), move |a, r| {
             a.lb_flushing = false;
@@ -339,10 +306,10 @@ impl App {
                 }
             };
             if go_on {
-                // dropped from the queue as it is now: plays may have been added meanwhile
-                let mut q = a.lb_queue();
-                q.drain(..n.min(q.len()));
-                a.lb_save_queue(&q);
+                // out of the queue as it is now: plays may have been added (or old ones pushed out) meanwhile
+                let mut q = a.queue("listenbrainz.queue");
+                q.retain(|p| !sent.contains(p));
+                a.save_scrobble_queue("listenbrainz.queue", &q);
             }
             a.lb_changed();
             if go_on || std::mem::take(&mut a.lb_again) {

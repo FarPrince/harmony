@@ -47,11 +47,18 @@ impl QtToolQmlCacheGen {
 
         // Probed once here, not per file: Qt 6.12 emits a signature check that calls a private Qt symbol even
         // without AOT code, and older releases do not know the switch that removes it.
-        let has_no_aot_validation = Command::new(&executable)
-            .arg("--help")
-            .env_clear()
-            .output()
-            .is_ok_and(|h| String::from_utf8_lossy(&h.stdout).contains("--no-aot-validation"));
+        // Some builds print their help to stderr, so both streams are searched. A failed probe is reported rather
+        // than silently dropping the flag.
+        let has_no_aot_validation = match Command::new(&executable).arg("--help").env_clear().output() {
+            Ok(h) => {
+                String::from_utf8_lossy(&h.stdout).contains("--no-aot-validation")
+                    || String::from_utf8_lossy(&h.stderr).contains("--no-aot-validation")
+            }
+            Err(e) => {
+                println!("cargo:warning=could not probe qmlcachegen --help ({e}); building without --no-aot-validation");
+                false
+            }
+        };
 
         Self { executable, has_no_aot_validation }
     }
