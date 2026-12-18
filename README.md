@@ -104,4 +104,4 @@ scripts/         icon and sample-music generators, and with-private-bus.sh for t
 ## Notes
 
 - The Last.fm secret and session, and the ListenBrainz token, are stored in `~/.local/share/harmony/config.json` in plain text.
-- No license has been chosen for this project yet.
+- Licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). The vendored `qt-build-utils` (KDAB) is `MIT OR Apache-2.0`, which is compatible.
