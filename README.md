@@ -5,7 +5,13 @@
   Qt Quick interface over a Rust core. Developed on Fedora KDE (Wayland). Linux only.
 </p>
 
-<!-- TODO screenshots: docs/images/library.png and docs/images/now-playing.png (run the app with `--size WxH`, see kde/README.md) -->
+<p align="center">
+  <img src="docs/images/library.png" width="760" alt="The Harmony library, showing the Albums page with cover art and the player bar along the bottom">
+</p>
+
+<p align="center">
+  <img src="docs/images/now-playing.png" width="760" alt="The Now playing page, with the cover, track details and time-synced lyrics">
+</p>
 
 Playback uses libmpv, tags are read with lofty, and your library is stored as JSON in `~/.local/share/harmony`. Your library and lyrics stay on your machine. The network is used only for the extras you turn on (ListenBrainz, Last.fm, artist pictures).
 
