@@ -37,5 +37,14 @@ Item {
         opacity: !bg.flip && status === Image.Ready ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 1400 } }
     }
-    Rectangle { anchors.fill: parent; visible: bg.ready.length > 0; color: Qt.rgba(0, 0, 0, .5) }
+    // the veil; in Seamless the one its own backdrop has on Now playing, so the text sits on the same darkness
+    Rectangle {
+        anchors.fill: parent
+        visible: bg.ready.length > 0
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, Theme.seamless ? .54 : .5) }
+            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, Theme.seamless ? .66 : .5) }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Theme.seamless ? .90 : .5) }
+        }
+    }
 }

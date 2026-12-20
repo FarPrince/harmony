@@ -111,7 +111,8 @@ ApplicationWindow {
         anchors.fill: parent
         visible: win.npT > 0
         opacity: win.npT
-        readonly property string style: Theme.seamless ? "seamless" : Theme.get("np.background", "frosty")
+        // Seamless takes the cover's own backdrop, or the chosen pictures when the Images style is picked in Settings
+        readonly property string style: Theme.seamless ? (Theme.get("np.background", "frosty") === "images" ? "images" : "seamless") : Theme.get("np.background", "frosty")
         property Loader front: bgA
         function comp(s) { return ({ gradient: gradientBg, images: imagesBg, seamless: seamlessNone })[s] || frostyBg }
         onStyleChanged: {
