@@ -221,6 +221,18 @@ Flickable {
             }
             SettingsRow {
                 cs: page.cs
+                title: "Style"
+                subtitle: "Seamless drops the panels: the window takes the playing cover's colors"
+                ConnectedButtonGroup {
+                    cs: page.cs
+                    h: 40
+                    segments: [{ value: "material", label: "Material" }, { value: "seamless", label: "Seamless" }]
+                    selected: Theme.get("theme.style", "material")
+                    onChanged: (v) => Theme.set("theme.style", v)
+                }
+            }
+            SettingsRow {
+                cs: page.cs
                 title: "Accent color"
                 implicitHeight: 76
                 Row {

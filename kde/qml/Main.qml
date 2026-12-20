@@ -102,15 +102,18 @@ ApplicationWindow {
         flight.start(np)
     }
 
+    // ── Seamless: one backdrop from the playing cover's colors, under the library and Now playing alike ──
+    Loader { anchors.fill: parent; active: Theme.seamless; sourceComponent: SeamlessBackdrop {} }
+
     // ── Now playing's background, under everything; a new style fades in over the old one, which then unloads ──
     Item {
         id: npBg
         anchors.fill: parent
         visible: win.npT > 0
         opacity: win.npT
-        readonly property string style: Theme.get("np.background", "frosty")
+        readonly property string style: Theme.seamless ? "seamless" : Theme.get("np.background", "frosty")
         property Loader front: bgA
-        function comp(s) { return ({ gradient: gradientBg, images: imagesBg })[s] || frostyBg }
+        function comp(s) { return ({ gradient: gradientBg, images: imagesBg, seamless: seamlessNone })[s] || frostyBg }
         onStyleChanged: {
             const back = front === bgA ? bgB : bgA
             back.sourceComponent = comp(style)
@@ -129,6 +132,7 @@ ApplicationWindow {
             ScriptAction { script: (npBg.front === bgA ? bgB : bgA).sourceComponent = null }
         }
     }
+    Component { id: seamlessNone; Item {} } // Seamless's backdrop is the window's own, under the library as well
     Component { id: frostyBg; FrostyBackground { running: win.np } }
     Component { id: imagesBg; ImagesBackground { running: win.np } }
     Component {

@@ -68,7 +68,8 @@ Item {
                     height: left.art
                     visible: left.art > 0
                     opacity: Nav.flying ? 0 : 1
-                    RectangularShadow { // Flutter's: black at 40%, blur 30, 12 px down
+                    RectangularShadow { // Flutter's
+                        visible: !Theme.seamless: black at 40%, blur 30, 12 px down
                         anchors.centerIn: parent
                         width: left.art
                         height: left.art

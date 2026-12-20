@@ -56,6 +56,7 @@ pub mod qobject {
         #[qproperty(i32, cur_year)]
         #[qproperty(QString, cur_path)]
         #[qproperty(QString, cur_blurred)]
+        #[qproperty(QString, cur_wave)]
         #[qproperty(QString, format_line)]
         #[qproperty(f64, position)]
         #[qproperty(f64, duration)]
@@ -445,6 +446,7 @@ pub struct BackendRust {
     cur_year: i32,
     cur_path: QString,
     cur_blurred: QString,
+    cur_wave: QString,
     format_line: QString,
     position: f64,
     duration: f64,
@@ -508,6 +510,7 @@ struct Snapshot {
     year: i32,
     path: String,
     blurred: String,
+    wave: String,
     format_line: String,
     position: f64,
     duration: f64,
@@ -602,6 +605,7 @@ impl qobject::Backend {
                     }
                 };
                 s.blurred = url(a.blurred(i));
+                s.wave = a.waveform(i);
                 s.format_line = a.audio_format_line();
                 if s.duration <= 0.0 {
                     s.duration = a.lib.tracks[i].duration;
@@ -689,6 +693,7 @@ impl qobject::Backend {
         b.as_mut().set_cur_year(s.year);
         b.as_mut().set_cur_path(qs(&s.path));
         b.as_mut().set_cur_blurred(qs(&s.blurred));
+        b.as_mut().set_cur_wave(qs(&s.wave));
         b.as_mut().set_format_line(qs(&s.format_line));
         b.as_mut().set_cur_index(s.cur);
         b.as_mut().set_has_track(s.has_track);

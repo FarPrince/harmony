@@ -12,7 +12,7 @@ Rectangle {
     signal clicked()
     property bool clickable: false
     radius: height / 2
-    color: Theme.alpha(cs.fgSurface, alphaFill)
+    color: Theme.seamless ? "transparent" : Theme.alpha(cs.fgSurface, alphaFill)
     implicitWidth: holder.childrenRect.width + 2 * padH
     implicitHeight: holder.childrenRect.height + 2 * padV
     Item {

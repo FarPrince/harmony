@@ -15,7 +15,7 @@ Item {
     property string tip: ""
     property real w: 40
     property real h: 40
-    property color fg: toggled ? cs.fgSecondaryContainer : tonal ? cs.fgSecondaryContainer : cs.fgSurfaceVariant
+    property color fg: Theme.seamless && (toggled || tonal) ? "white" : toggled ? cs.fgSecondaryContainer : tonal ? cs.fgSecondaryContainer : cs.fgSurfaceVariant
     signal clicked(var mouse)
     implicitWidth: w
     implicitHeight: h
@@ -25,7 +25,7 @@ Item {
         id: bg
         anchors.fill: parent
         radius: b.toggled ? 14 : area.pressed ? 12 : Math.min(width, height) / 2
-        color: b.toggled || b.tonal ? b.cs.secondaryContainer : "transparent"
+        color: b.toggled || b.tonal ? (Theme.seamless ? "black" : b.cs.secondaryContainer) : "transparent"
         Behavior on radius { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         StateLayer { tint: b.fg; hovered: area.containsMouse && b.enabled_; pressed: area.pressed }
     }

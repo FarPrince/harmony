@@ -51,8 +51,8 @@ Item {
         x: 12
         width: parent.width - 24
         height: parent.height - 12
-        radius: bar.mini ? Theme.xlPlus : Theme.xl
-        color: Theme.alpha(bar.cs.surfaceContainerHigh, 1 - bar.blend)
+        radius: Theme.seamless ? height / 2 : bar.mini ? Theme.xlPlus : Theme.xl
+        color: Theme.seamless ? Qt.rgba(0, 0, 0, .55 * (1 - bar.blend)) : Theme.alpha(bar.cs.surfaceContainerHigh, 1 - bar.blend)
         // stacked: a top row (the track, or nothing while Now playing shows it, then the tools at its end) [pad] in
         // from the top and the sides, above the controls
         /// the room the tools have: beside the centered controls in a row, or what the track leaves them on top

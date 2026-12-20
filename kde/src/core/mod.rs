@@ -16,3 +16,4 @@ pub mod player;
 pub mod queue;
 pub mod scrobble_log;
 pub mod store;
+pub mod waveform;
