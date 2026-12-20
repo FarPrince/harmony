@@ -43,7 +43,13 @@ Popup {
     background: Item {
         RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 6; blur: 22; color: Qt.rgba(0, 0, 0, .42) }
         RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 2; blur: 6; color: Qt.rgba(0, 0, 0, .2) }
-        Rectangle { anchors.fill: parent; radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.xl
+            color: Theme.seamless ? Qt.rgba(0, 0, 0, .78) : p.cs.surfaceContainerHigh
+            border.width: 1
+            border.color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, .12) : Theme.alpha(p.cs.outlineVariant, .35)
+        }
     }
     // as Flutter's popover: it grows from .86 out of its bottom-right corner on the spatial spring while it fades in
     transformOrigin: Popup.BottomRight
@@ -72,7 +78,7 @@ Popup {
             Item {
                 width: parent.width
                 height: 48
-                Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.graphicEq; color: p.cs.primary }
+                Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.graphicEq; color: Theme.seamless ? p.cs.fgSurface : p.cs.primary }
                 Text {
                     x: 36
                     anchors.verticalCenter: parent.verticalCenter
@@ -96,8 +102,8 @@ Popup {
                     Rectangle {
                         x: 2
                         width: 36; height: 36; radius: Theme.md
-                        color: p.cs.primaryContainer
-                        Icon { anchors.centerIn: parent; icon: Icons[stage.modelData.icon] || ""; size: 20; color: p.cs.fgPrimaryContainer }
+                        color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, .12) : p.cs.primaryContainer
+                        Icon { anchors.centerIn: parent; icon: Icons[stage.modelData.icon] || ""; size: 20; color: Theme.seamless ? p.cs.fgSurface : p.cs.fgPrimaryContainer }
                     }
                     Rectangle {
                         visible: !stage.last
@@ -148,7 +154,7 @@ Popup {
                         width: (col.width - 12) / 2
                         height: badge.height + 28
                         radius: first ? Theme.xl : Theme.lgPlus
-                        color: first ? p.cs.primaryContainer : p.cs.tertiaryContainer
+                        color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, first ? .12 : .07) : first ? p.cs.primaryContainer : p.cs.tertiaryContainer
                         Column {
                             id: badge
                             x: 18
@@ -156,13 +162,13 @@ Popup {
                             spacing: 2
                             Text {
                                 text: modelData[0]
-                                color: Theme.alpha(first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer, .8)
+                                color: Theme.seamless ? p.cs.fgSurfaceVariant : Theme.alpha(first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer, .8)
                                 font.pixelSize: Theme.bodySmall
                                 font.weight: Font.Bold
                             }
                             Text {
                                 text: modelData[1]
-                                color: first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer
+                                color: Theme.seamless ? p.cs.fgSurface : first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer
                                 font.pixelSize: Theme.headlineSmall
                             }
                         }

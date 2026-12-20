@@ -151,7 +151,7 @@ Item {
             id: controls
             width: bar.stacked || bar.mini ? Math.min(560, dock.width - 2 * bar.pad) : Math.max(320, Math.min(560, dock.width * .44))
             x: (dock.width - width) / 2
-            property real fromBottom: bar.stacked ? bar.pad + height : bar.mini ? 0 : bar.dockH - ((bar.dockH - height) / 2 + 4)
+            property real fromBottom: bar.stacked ? bar.pad + height : bar.mini ? 0 : bar.dockH - ((bar.dockH - height) / 2 + (Theme.seamless ? -4 : 4))
             y: dock.height - fromBottom
             opacity: bar.mini ? 0 : 1
             visible: opacity > 0
@@ -163,7 +163,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 4
                 IconButton {
-                    cs: bar.cs; icon: Icons.shuffle; toggled: Backend.shuffle; tip: "Shuffle"
+                    cs: bar.cs; icon: Icons.shuffle; toggled: Backend.shuffle; dimOff: true; tip: "Shuffle"
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: Backend.setShuffleOn(!Backend.shuffle)
                 }
@@ -189,7 +189,7 @@ Item {
                     onClicked: Backend.next()
                 }
                 IconButton {
-                    cs: bar.cs; icon: Backend.repeat === 2 ? Icons.repeatOne : Icons.repeat; toggled: Backend.repeat !== 0; tip: "Repeat"
+                    cs: bar.cs; icon: Backend.repeat === 2 ? Icons.repeatOne : Icons.repeat; toggled: Backend.repeat !== 0; dimOff: true; tip: "Repeat"
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: Backend.cycleRepeat()
                 }

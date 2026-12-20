@@ -37,7 +37,13 @@ Popup {
     background: Item {
         RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 6; blur: 22; color: Qt.rgba(0, 0, 0, .42) }
         RectangularShadow { anchors.fill: parent; radius: Theme.xl; offset.y: 2; blur: 6; color: Qt.rgba(0, 0, 0, .2) }
-        Rectangle { anchors.fill: parent; radius: Theme.xl; color: p.cs.surfaceContainerHigh; border.width: 1; border.color: Theme.alpha(p.cs.outlineVariant, .35) }
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.xl
+            color: Theme.seamless ? Qt.rgba(0, 0, 0, .78) : p.cs.surfaceContainerHigh
+            border.width: 1
+            border.color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, .12) : Theme.alpha(p.cs.outlineVariant, .35)
+        }
     }
     // as Flutter's popover: it grows from .86 out of its bottom-right corner on the spatial spring while it fades in
     transformOrigin: Popup.BottomRight

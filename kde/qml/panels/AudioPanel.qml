@@ -63,7 +63,7 @@ PanelPopup {
             visible: Backend.crossfadeEnabled
             anchors.centerIn: parent
             text: Backend.crossfadeSeconds + "s"
-            color: ap.cs.primary; font.pixelSize: Theme.body; font.weight: Font.DemiBold
+            color: Theme.seamless ? ap.cs.fgSurface : ap.cs.primary; font.pixelSize: Theme.body; font.weight: Font.DemiBold
         }
         Text { anchors.right: parent.right; text: "30s"; color: ap.cs.fgSurfaceVariant; font.pixelSize: Theme.bodySmall; anchors.verticalCenter: parent.verticalCenter }
     }
@@ -104,7 +104,7 @@ PanelPopup {
     LinkText {
         topPadding: 4
         text: "Modify background images"
-        color: ap.cs.primary
+        color: Theme.seamless ? ap.cs.fgSurface : ap.cs.primary
         font.pixelSize: Theme.labelLarge
         font.weight: Font.Medium
         onActivated: { ap.close(); ap.editImages() }
