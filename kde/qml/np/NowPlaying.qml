@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Effects
-import QtQuick.Shapes
 import Harmony
 
 // Now playing. From 840 px (Material 3's expanded width) two panes: the cover and its details on the left, lyrics or
@@ -86,25 +85,18 @@ Item {
                         width: left.art
                         height: left.art
                         layer.enabled: Theme.seamless
-                        Shape {
+                        Canvas {
                             anchors.fill: parent
-                            ShapePath {
-                                strokeColor: "transparent"
-                                fillGradient: RadialGradient {
-                                    centerX: coverFade.width / 2
-                                    centerY: coverFade.height / 2
-                                    centerRadius: coverFade.width / 2
-                                    focalX: centerX
-                                    focalY: centerY
-                                    GradientStop { position: 0; color: "white" }
-                                    GradientStop { position: .55; color: "white" }
-                                    GradientStop { position: 1; color: "transparent" }
-                                }
-                                startX: 0; startY: 0
-                                PathLine { x: coverFade.width; y: 0 }
-                                PathLine { x: coverFade.width; y: coverFade.height }
-                                PathLine { x: 0; y: coverFade.height }
-                                PathLine { x: 0; y: 0 }
+                            onWidthChanged: requestPaint()
+                            onPaint: {
+                                var c = getContext("2d"), r = width / 2
+                                c.clearRect(0, 0, width, height)
+                                var g = c.createRadialGradient(r, r, 0, r, r, r)
+                                g.addColorStop(0, "rgba(255,255,255,1)")
+                                g.addColorStop(.55, "rgba(255,255,255,1)")
+                                g.addColorStop(1, "rgba(255,255,255,0)")
+                                c.fillStyle = g
+                                c.fillRect(0, 0, width, height)
                             }
                         }
                     }
@@ -115,7 +107,7 @@ Item {
                         size: left.art
                         radius: Theme.seamless ? 0 : Theme.xl
                         layer.enabled: Theme.seamless
-                        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverFade }
+                        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverFade; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
                         Component.onCompleted: Nav.probe("npCover", this)
                         Component.onDestruction: Nav.unprobe("npCover", this)
                     }
