@@ -34,9 +34,9 @@ Menu {
     background: Rectangle {
         implicitWidth: m.implicitWidth
         radius: Theme.lgPlus
-        color: m.cs.surfaceContainerHigh
+        color: Theme.seamless ? Qt.rgba(0, 0, 0, .78) : m.cs.surfaceContainerHigh
         border.width: 1
-        border.color: Theme.alpha(m.cs.outlineVariant, 0.35)
+        border.color: Theme.seamless ? Theme.alpha(m.cs.fgSurface, .12) : Theme.alpha(m.cs.outlineVariant, 0.35)
     }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastEffects } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 90 } }
@@ -104,7 +104,7 @@ Menu {
             }
             background: Rectangle {
                 radius: Theme.md
-                color: it.highlighted && it.modelData !== null ? Theme.alpha(m.cs.fgSurface, 0.08) : "transparent"
+                color: it.highlighted && it.modelData !== null ? Theme.alpha(m.cs.fgSurface, Theme.seamless ? .14 : 0.08) : "transparent"
             }
         }
         onObjectAdded: (i, o) => m.insertItem(i, o)

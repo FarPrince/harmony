@@ -15,7 +15,10 @@ Item {
     property string tip: ""
     property real w: 40
     property real h: 40
-    property color fg: Theme.seamless && (toggled || tonal) ? "white" : toggled || tonal ? cs.fgSecondaryContainer : cs.fgSurfaceVariant
+    /// Seamless draws no fill for a mode: its icon is bright when the mode is on and dim when it is off
+    property bool dimOff: false
+    property color fg: Theme.seamless ? (toggled || tonal ? "white" : dimOff ? Theme.alpha(cs.fgSurfaceVariant, .5) : cs.fgSurfaceVariant)
+                                      : toggled || tonal ? cs.fgSecondaryContainer : cs.fgSurfaceVariant
     signal clicked(var mouse)
     implicitWidth: w
     implicitHeight: h
@@ -24,8 +27,8 @@ Item {
     Rectangle {
         id: bg
         anchors.fill: parent
-        radius: b.toggled ? 14 : area.pressed ? 12 : Math.min(width, height) / 2
-        color: b.toggled || b.tonal ? (Theme.seamless ? (b.toggled ? Theme.alpha(b.cs.fgSurface, .16) : "transparent") : b.cs.secondaryContainer) : "transparent"
+        radius: b.toggled && !Theme.seamless ? 14 : area.pressed ? 12 : Math.min(width, height) / 2
+        color: b.toggled || b.tonal ? (Theme.seamless ? "transparent" : b.cs.secondaryContainer) : "transparent"
         Behavior on radius { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         StateLayer { tint: b.fg; hovered: area.containsMouse && b.enabled_; pressed: area.pressed }
     }
