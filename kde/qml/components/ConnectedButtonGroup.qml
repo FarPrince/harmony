@@ -77,30 +77,14 @@ Row {
             height: g.h
             Component.onCompleted: if (g._built) appear.start()
             NumberAnimation { id: appear; target: seg; property: "opacity"; from: 0; to: 1; duration: Theme.effects; easing.type: Easing.OutCubic }
-            // a rectangle with different left and right radii: two halves
-            Item {
+            // one rectangle with different left and right radii (several overlapping fills would stack the Seamless wash)
+            Rectangle {
                 anchors.fill: parent
-                clip: true
-                Rectangle {
-                    width: parent.width / 2 + seg.outer
-                    height: parent.height
-                    radius: seg.first ? seg.outer : seg.inner
-                    color: seg.fill
-                }
-                Rectangle {
-                    x: parent.width / 2 - seg.outer
-                    width: parent.width / 2 + seg.outer
-                    height: parent.height
-                    radius: seg.last ? seg.outer : seg.inner
-                    color: seg.fill
-                }
-                Rectangle {
-                    x: seg.outer
-                    width: parent.width - 2 * seg.outer
-                    height: parent.height
-                    color: seg.fill
-                    visible: width > 0
-                }
+                topLeftRadius: seg.first ? seg.outer : seg.inner
+                bottomLeftRadius: topLeftRadius
+                topRightRadius: seg.last ? seg.outer : seg.inner
+                bottomRightRadius: topRightRadius
+                color: seg.fill
             }
             Rectangle { // the state layer, in the segment's own shape
                 anchors.fill: parent

@@ -29,7 +29,7 @@ Flickable {
         property bool first: false
         property bool last: false
         width: parent ? parent.width : 400
-        color: page.cs.surfaceContainer
+        color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .07) : page.cs.surfaceContainer
         topLeftRadius: first ? Theme.xl : Theme.xs + 1
         topRightRadius: topLeftRadius
         bottomLeftRadius: last ? Theme.xl : Theme.xs + 1
@@ -56,7 +56,7 @@ Flickable {
         font.pixelSize: Theme.body
         selectByMouse: true
         leftPadding: 14
-        background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
+        background: Rectangle { radius: Theme.lg; color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .1) : page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
     }
 
     // a library or lyrics folder: its icon, the path, a remove button
@@ -299,7 +299,7 @@ Flickable {
                     leftPadding: 14
                     onTextEdited: parent.edited()
                     onAccepted: parent.accepted()
-                    background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
+                    background: Rectangle { radius: Theme.lg; color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .1) : page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
                 }
             }
             Column {
