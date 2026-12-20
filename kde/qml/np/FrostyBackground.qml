@@ -102,4 +102,14 @@ Item {
             GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .58) }
         }
     }
+    // Seamless: the shader's own veil (28% to 58%) topped up to the darkness of its library backdrop on Now playing
+    Rectangle {
+        anchors.fill: parent
+        visible: Theme.seamless
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .19) }
+            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .19) }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .62) }
+        }
+    }
 }

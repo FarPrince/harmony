@@ -111,10 +111,10 @@ ApplicationWindow {
         anchors.fill: parent
         visible: win.npT > 0
         opacity: win.npT
-        // Seamless takes the cover's own backdrop, or the chosen pictures when the Images style is picked in Settings
-        readonly property string style: Theme.seamless ? (Theme.get("np.background", "frosty") === "images" ? "images" : "seamless") : Theme.get("np.background", "frosty")
+        // Seamless takes the Frosty look (the moving blur of the cover) unless Images is picked in Settings
+        readonly property string style: Theme.seamless ? (Theme.get("np.background", "frosty") === "images" ? "images" : "frosty") : Theme.get("np.background", "frosty")
         property Loader front: bgA
-        function comp(s) { return ({ gradient: gradientBg, images: imagesBg, seamless: seamlessNone })[s] || frostyBg }
+        function comp(s) { return ({ gradient: gradientBg, images: imagesBg })[s] || frostyBg }
         onStyleChanged: {
             const back = front === bgA ? bgB : bgA
             back.sourceComponent = comp(style)
@@ -133,7 +133,6 @@ ApplicationWindow {
             ScriptAction { script: (npBg.front === bgA ? bgB : bgA).sourceComponent = null }
         }
     }
-    Component { id: seamlessNone; Item {} } // Seamless's backdrop is the window's own, under the library as well
     Component { id: frostyBg; FrostyBackground { running: win.np } }
     Component { id: imagesBg; ImagesBackground { running: win.np } }
     Component {
