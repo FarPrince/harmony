@@ -82,9 +82,9 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .78 - .5 * bd.np) }
-            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .84 - .36 * bd.np) }
-            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .94 - .1 * bd.np) }
+            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .82 - .3 * bd.np) }
+            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .88 - .2 * bd.np) }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .96 - .04 * bd.np) }
         }
     }
 }

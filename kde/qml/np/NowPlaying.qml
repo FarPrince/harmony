@@ -82,41 +82,8 @@ Item {
                         blur: 30
                         color: Qt.rgba(0, 0, 0, .4)
                     }
-                    // Seamless: the cover has no edge of its own; it fades out into the backdrop on every side
-                    Item {
-                        id: coverFade
-                        visible: false
-                        width: left.art
-                        height: left.art
-                        layer.enabled: Theme.seamless
-                        Canvas {
-                            anchors.fill: parent
-                            onWidthChanged: requestPaint()
-                            property bool corner: np.corner
-                            onCornerChanged: requestPaint()
-                            onPaint: {
-                                // soft where the cover meets the backdrop: all four sides, or only the right and bottom
-                                // ones when it sits in the window's corner. A horizontal ramp times a vertical one.
-                                var c = getContext("2d"), w = width, h = height, k = np.corner
-                                c.clearRect(0, 0, w, h)
-                                var gx = c.createLinearGradient(0, 0, w, 0)
-                                gx.addColorStop(0, k ? "rgba(255,255,255,1)" : "rgba(255,255,255,0)")
-                                gx.addColorStop(k ? 0 : .28, "rgba(255,255,255,1)")
-                                gx.addColorStop(k ? .78 : .72, "rgba(255,255,255,1)")
-                                gx.addColorStop(1, "rgba(255,255,255,0)")
-                                c.fillStyle = gx
-                                c.fillRect(0, 0, w, h)
-                                c.globalCompositeOperation = "destination-in"
-                                var gy = c.createLinearGradient(0, 0, 0, h)
-                                gy.addColorStop(0, k ? "rgba(255,255,255,1)" : "rgba(255,255,255,0)")
-                                gy.addColorStop(k ? 0 : .28, "rgba(255,255,255,1)")
-                                gy.addColorStop(k ? .72 : .72, "rgba(255,255,255,1)")
-                                gy.addColorStop(1, "rgba(255,255,255,0)")
-                                c.fillStyle = gy
-                                c.fillRect(0, 0, w, h)
-                            }
-                        }
-                    }
+                    // Seamless: the cover has no edge of its own; it fades out into the backdrop
+                    CoverFadeMask { id: coverFade; width: left.art; height: left.art; corner: np.corner }
                     CoverArt {
                         x: np.corner ? 0 : (parent.width - width) / 2
                         y: (parent.height - height) / 2

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Harmony
 
 // Cover, title and artists • album gliding between the play bar and Now playing. The real pieces register under a
@@ -76,19 +77,32 @@ Item {
     }
     function mix(a, b) { return Qt.rgba(lerp(a.r, b.r), lerp(a.g, b.g), lerp(a.b, b.b), lerp(a.a, b.a)) }
 
-    // the cover: drawn at the bigger end's size, scaled to the rect
+    // the cover: drawn at the bigger end's size, scaled to the rect. In Seamless Now playing's cover fades into the
+    // backdrop at its edges, so the flying one fades with it: a copy with the fade under a plain copy that fades away
+    // as the cover arrives (and back in as it leaves), so the edges dissolve on the way, not once it has landed.
     Item {
+        id: fly
         readonly property rect r: f.at(0)
         readonly property real big: f.from && f.to ? Math.max(f.from[0].width, f.to[0].width) : 1
+        /// 0 as the cover leaves or arrives at the play bar, 1 at Now playing
+        readonly property real fade: Math.max(0, Math.min(1, f.opening ? f.e : 1 - f.e))
         x: r.x; y: r.y
-        CoverArt {
+        CoverFadeMask { id: flyMask; width: fly.big; height: fly.big; corner: Theme.twoPane }
+        component Flying: CoverArt {
             cs: f.toCs
             track: Backend.curIndex
-            size: parent.big
+            size: fly.big
             transformOrigin: Item.TopLeft
-            scale: parent.big > 0 ? parent.r.width / parent.big : 1
-            radius: (f.opening ? f.lerp(Theme.lg, Theme.xl) : f.lerp(Theme.xl, Theme.lg)) / Math.max(.01, scale)
+            scale: fly.big > 0 ? fly.r.width / fly.big : 1
+            radius: (Theme.seamless ? (f.opening ? f.lerp(Theme.lg, 0) : f.lerp(0, Theme.lg))
+                                    : (f.opening ? f.lerp(Theme.lg, Theme.xl) : f.lerp(Theme.xl, Theme.lg))) / Math.max(.01, scale)
         }
+        Flying {
+            visible: Theme.seamless
+            layer.enabled: Theme.seamless
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: flyMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        }
+        Flying { opacity: Theme.seamless ? 1 - fly.fade : 1 }
     }
     component Pill: Rectangle {
         id: pill
