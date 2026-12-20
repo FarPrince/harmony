@@ -47,6 +47,8 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sun Dec 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.2-1
+- Seamless polish: shuffle and repeat show their state in the icon, air under the library waveform, the ⋮ menu and its panels in Seamless's style
 * Sun Dec 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.1-1
 - Waveform animates only while visible; log files are read off the UI thread; small cleanups
 * Tue Dec 15 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.0-1
