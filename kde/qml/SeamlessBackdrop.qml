@@ -81,6 +81,7 @@ Item {
     // the veil: dark in the library, lifting on Now playing, always darker toward the bottom where the controls sit
     Rectangle {
         anchors.fill: parent
+        z: 2 // above the pictures, whose z flips between 0 and 1 as they dissolve; at the default 0 the veil sat under the front one
         gradient: Gradient {
             GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .90 - .14 * bd.np) }
             GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .93 - .12 * bd.np) }
