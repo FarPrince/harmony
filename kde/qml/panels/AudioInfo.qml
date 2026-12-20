@@ -14,7 +14,10 @@ Popup {
     padding: 0
     width: 400
     height: Math.min(implicitHeight, (anchorY > 0 ? anchorY : (parent ? parent.height : 800)) - 20)
-    modal: false
+    // modal without a dim: a press outside closes it and goes no further, so pressing its own button or another
+    // button in the bar only closes it (a non-modal popup never sees a press that a button under the pointer took)
+    modal: true
+    dim: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     function refresh() {
@@ -25,13 +28,8 @@ Popup {
     /// taller than the room there, it scrolls.
     property real anchorY: 0
     y: Math.max(12, Math.min(anchorY - height - 8, (parent ? parent.height : 800) - height - 12))
-    // its button toggles it: the press on the button already closed it (a press outside), so the click that follows
-    // must not open it again
-    property real closedAt: 0
-    onAboutToHide: closedAt = Date.now()
     function openOver(item) {
         if (opened) { close(); return }
-        if (Date.now() - closedAt < 500) return
         refresh()
         const pt = item.mapToItem(null, item.width, 0)
         const w = parent ? parent.width : 1200
