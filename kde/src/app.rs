@@ -119,6 +119,9 @@ pub struct App {
     log_importing: bool,
     /// Whether the history lists now come from the log files (else from ListenBrainz).
     pub lb_history_local: bool,
+    /// Whether one of the log files had content at the last look, and whether a look is under way.
+    log_has_plays: bool,
+    log_probing: bool,
     lb_flushing: bool,
     lb_again: bool,
     lb_busy: bool,
@@ -243,6 +246,8 @@ impl App {
             log_import: None,
             log_importing: false,
             lb_history_local: false,
+            log_has_plays: false,
+            log_probing: false,
             lb_flushing: false,
             lb_again: false,
             lb_busy: false,
@@ -309,7 +314,7 @@ impl App {
         app.lb_load_cached_stats();
         app.retry_scrobbles(); // anything queued while offline
         app.lb_load_cached_history();
-        app.lb_refresh_history_if_stale(5 * 60, false);
+        app.log_probe(Some(5 * 60)); // then the lists refresh, from the log or ListenBrainz
         app.index_lyrics();
         if !app.lib.folders.is_empty() && app.lib.cfg_bool("refreshOnStart", true) {
             app.scan(false);

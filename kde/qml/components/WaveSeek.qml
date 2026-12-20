@@ -35,10 +35,21 @@ Item {
     property bool dragging: false
     property real dragFraction: 0
     readonly property real target: max > 0 ? Math.max(0, Math.min(1, value / max)) : 0
-    property real fraction: dragging ? dragFraction : target
+    property real fraction: 0
+    /// Whether the last change of [target] was the next position report (a short step forward); a seek or a new track
+    /// jumps instead, so the played part never glides backwards or across the bar.
+    property bool glide: false
+    property real lastTarget: 0
+    onTargetChanged: {
+        glide = !dragging && target > lastTarget && (target - lastTarget) * max < 3
+        lastTarget = target
+        if (!dragging) fraction = target
+    }
+    onDragFractionChanged: if (dragging) { glide = false; fraction = dragFraction }
+    Component.onCompleted: { lastTarget = target; fraction = target }
     // between the position reports, one a second, the played part glides on instead of stepping
     Behavior on fraction {
-        enabled: s.visible && Backend.windowActive && Backend.playing && !s.dragging
+        enabled: s.glide && s.visible && Backend.windowActive && Backend.playing
         NumberAnimation { duration: 1000; easing.type: Easing.Linear }
     }
 

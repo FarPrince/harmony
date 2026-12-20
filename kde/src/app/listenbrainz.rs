@@ -359,7 +359,9 @@ impl App {
     /// list (Recently played asks with 30 s as it opens, so "3 min ago" stays true; Most played with 5 minutes).
     pub fn lb_refresh_history_if_stale(&mut self, max_age: i64, recent_only: bool) {
         let at = if recent_only { self.lb_history_at } else { self.lb_top_at };
-        // a switch of source in Settings counts as stale
+        // a switch of source in Settings counts as stale; the log files are looked at again meanwhile (the lists
+        // refresh once that is known)
+        self.log_probe(None);
         let at = at.filter(|_| self.lb_history_local == self.log_history_active());
         if at.is_some_and(|at| now_ms() - at < max_age * 1000) {
             return;
