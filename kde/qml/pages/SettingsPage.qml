@@ -4,7 +4,7 @@ import QtQuick.Dialogs
 import Harmony
 
 // Settings, laid out as Flutter's: the library (folders, scanning, lyrics folders), visible tabs, appearance, Now
-// playing, statistics tiles, the keyboard shortcuts and about. Every switch writes config.json straight away.
+// playing, statistics tiles, and the keyboard shortcuts. Every switch writes config.json straight away.
 Flickable {
     id: page
     WheelScroll { flick: page }
@@ -556,14 +556,6 @@ Flickable {
             }
         }
 
-        Section { text: "About" }
-        Text {
-            width: parent.width
-            text: "Harmony — a Linux music player modelled on Harmonoid v0.3.32, reconstructed from analysis of the installed binary."
-            color: page.cs.fgSurfaceVariant
-            font.pixelSize: Theme.body
-            wrapMode: Text.Wrap
-        }
     }
 
     ConfirmDialog {
