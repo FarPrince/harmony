@@ -5,6 +5,7 @@ pub mod dbus;
 pub mod details;
 pub mod insights;
 pub mod lastfm;
+pub mod lastfm_import;
 pub mod listenbrainz;
 pub mod library;
 pub mod lrc;

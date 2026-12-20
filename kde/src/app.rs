@@ -112,6 +112,13 @@ pub struct App {
     fm_error: Option<String>,
     log: ScrobbleLog,
     log_status: scrobble_log::Status,
+    /// The parsed log files behind Recently played and Most played, shared with the threads that read them.
+    log_reader: Arc<Mutex<scrobble_log::Reader>>,
+    /// What the last import of a Last.fm export said, and whether one is under way.
+    log_import: Option<String>,
+    log_importing: bool,
+    /// Whether the history lists now come from the log files (else from ListenBrainz).
+    pub lb_history_local: bool,
     lb_flushing: bool,
     lb_again: bool,
     lb_busy: bool,
@@ -232,6 +239,10 @@ impl App {
             fm_error: None,
             log,
             log_status: Default::default(),
+            log_reader: Default::default(),
+            log_import: None,
+            log_importing: false,
+            lb_history_local: false,
             lb_flushing: false,
             lb_again: false,
             lb_busy: false,

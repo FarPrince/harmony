@@ -1,12 +1,15 @@
 // The local scrobble log: one JSON line a play, in the format of Pano Scrobbler's JSONL export, so the file can be
 // shared or continued with it. A thread of its own does the writing (a slow or missing drive never holds up anything
 // else); lines that could not be written wait in scrobblelog_queue.json until the file can be written again.
+use super::listenbrainz::LbEntry;
 use super::store::Store;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
+use std::time::SystemTime;
 
 const KEPT: usize = 500;
 const MONTHS: [&str; 12] =
@@ -14,17 +17,17 @@ const MONTHS: [&str; 12] =
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Entry<'a> {
-    time_human: String,
-    time_ms: i64,
-    event: &'a str,
-    artist: &'a str,
-    track: &'a str,
-    album: &'a str,
-    album_artist: &'a str,
-    duration_ms: i64,
-    media_player_package: &'a str,
-    media_player_name: &'a str,
+pub(crate) struct Entry<'a> {
+    pub time_human: String,
+    pub time_ms: i64,
+    pub event: &'a str,
+    pub artist: &'a str,
+    pub track: &'a str,
+    pub album: &'a str,
+    pub album_artist: &'a str,
+    pub duration_ms: i64,
+    pub media_player_package: &'a str,
+    pub media_player_name: &'a str,
 }
 
 /// A date and time as the export writes it: "December 15, 2026, 1:42:00 AM +01:00", with a narrow no-break space
@@ -38,6 +41,14 @@ fn human(year: i64, month: usize, day: i64, hour: i64, minute: i64, second: i64,
     let sign = if offset < 0 { '-' } else { '+' };
     let off = offset.abs() / 60;
     format!("{} {day}, {year}, {h}:{minute:02}:{second:02}\u{202f}{half} {sign}{:02}:{:02}", MONTHS[month % 12], off / 60, off % 60)
+}
+
+/// The same in UTC, for plays written without a local time zone (an import).
+pub fn human_utc(epoch_ms: i64) -> String {
+    let t = epoch_ms.div_euclid(1000) as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::gmtime_r(&t, &mut tm) };
+    human(tm.tm_year as i64 + 1900, tm.tm_mon as usize, tm.tm_mday.into(), tm.tm_hour.into(), tm.tm_min.into(), tm.tm_sec.into(), 0)
 }
 
 fn local_human(epoch_ms: i64) -> String {
@@ -84,6 +95,104 @@ fn append(path: &Path, lines: &[String]) -> std::io::Result<()> {
     f.write_all(text.as_bytes())
 }
 
+// ── reading the log back ──
+// Recently played and Most played can come from log files instead of ListenBrainz: this device's own log and any
+// others (the phone's, synced by Syncthing). Only timeMs, artist, track, album and durationMs are read, so exports
+// of other players with another timeHuman format work too.
+
+/// One play of a log file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Play {
+    pub artist: String,
+    pub track: String,
+    pub album: String,
+    pub time_ms: i64,
+    pub duration_ms: i64,
+}
+
+/// The plays of [text], one JSON line each; a line that is cut off (a file in the middle of syncing) or is not a
+/// scrobble is skipped.
+pub fn parse(text: &str) -> Vec<Play> {
+    text.lines()
+        .filter_map(|l| {
+            let v: Value = serde_json::from_str(l.trim()).ok()?;
+            if v["event"].as_str().is_some_and(|e| e != "scrobble") {
+                return None;
+            }
+            let (artist, track) = (v["artist"].as_str()?.trim(), v["track"].as_str()?.trim());
+            if artist.is_empty() || track.is_empty() {
+                return None;
+            }
+            Some(Play {
+                artist: artist.into(),
+                track: track.into(),
+                album: v["album"].as_str().unwrap_or_default().trim().into(),
+                time_ms: v["timeMs"].as_i64()?,
+                duration_ms: v["durationMs"].as_i64().unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+type Stamp = (SystemTime, u64);
+
+/// The parsed files of the last read, so that a file is only read again when its size or time changed.
+#[derive(Default)]
+pub struct Reader(HashMap<PathBuf, (Stamp, Arc<Vec<Play>>)>);
+
+impl Reader {
+    /// Every play of [paths], newest first, with the same play found in two files (a log that was copied, an import
+    /// that overlaps) counted once. A file that is missing or unreadable adds nothing.
+    pub fn read(&mut self, paths: &[PathBuf]) -> Vec<Play> {
+        self.0.retain(|p, _| paths.contains(p));
+        let mut all: Vec<Play> = Vec::new();
+        for p in paths {
+            let Ok(meta) = std::fs::metadata(p) else {
+                self.0.remove(p);
+                continue;
+            };
+            let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+            if self.0.get(p).is_none_or(|(s, _)| *s != stamp) {
+                let Ok(bytes) = std::fs::read(p) else { continue };
+                self.0.insert(p.clone(), (stamp, Arc::new(parse(&String::from_utf8_lossy(&bytes)))));
+            }
+            all.extend(self.0[p].1.iter().cloned());
+        }
+        all.sort_by_key(|p| std::cmp::Reverse(p.time_ms));
+        let mut seen = std::collections::HashSet::new();
+        all.retain(|p| seen.insert((p.time_ms, p.artist.to_lowercase(), p.track.to_lowercase())));
+        all
+    }
+}
+
+fn entry(p: &Play) -> LbEntry {
+    LbEntry {
+        artist: p.artist.clone(),
+        title: p.track.clone(),
+        album: p.album.clone(),
+        played_at: Some(p.time_ms.div_euclid(1000)),
+        duration: Some((p.duration_ms as f64 / 1000.0).round() as i64).filter(|d| *d > 0),
+        ..Default::default()
+    }
+}
+
+/// The newest [n] plays of [plays] (newest first), as the history lists have them.
+pub fn recent(plays: &[Play], n: usize) -> Vec<LbEntry> {
+    plays.iter().take(n).map(entry).collect()
+}
+
+/// The [n] most played songs of [plays] (newest first), most played first; equal counts keep the one played last first.
+pub fn top(plays: &[Play], n: usize) -> Vec<LbEntry> {
+    let mut by: HashMap<(String, String), (i64, &Play)> = HashMap::new();
+    // newest first: the first play of a song is the one whose album and length it shows
+    for p in plays {
+        by.entry((p.artist.to_lowercase(), p.track.to_lowercase())).and_modify(|e| e.0 += 1).or_insert((1, p));
+    }
+    let mut v: Vec<(i64, &Play)> = by.into_values().collect();
+    v.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.time_ms.cmp(&a.1.time_ms)));
+    v.into_iter().take(n).map(|(c, p)| LbEntry { playcount: Some(c), played_at: None, ..entry(p) }).collect()
+}
+
 /// How many lines wait, and why the last write failed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
@@ -95,6 +204,7 @@ enum Msg {
     Add(PathBuf, String),
     Retry(PathBuf),
     Drain(mpsc::Sender<()>),
+    Job(Box<dyn FnOnce() + Send>),
 }
 
 pub struct ScrobbleLog(mpsc::Sender<Msg>);
@@ -119,6 +229,10 @@ impl ScrobbleLog {
                     Msg::Retry(path) => path,
                     Msg::Drain(done) => {
                         let _ = done.send(());
+                        continue;
+                    }
+                    Msg::Job(f) => {
+                        f();
                         continue;
                     }
                 };
@@ -153,6 +267,11 @@ impl ScrobbleLog {
 
     pub fn retry(&self, path: PathBuf) {
         let _ = self.0.send(Msg::Retry(path));
+    }
+
+    /// Runs [f] on the writer's thread, between two writes, so that it can replace the file without losing a line.
+    pub fn job(&self, f: impl FnOnce() + Send + 'static) {
+        let _ = self.0.send(Msg::Job(Box::new(f)));
     }
 
     /// Waits until everything handed over is written or saved.
@@ -217,5 +336,38 @@ mod tests {
         log.drain();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "a\nb\n");
         assert!(std::fs::read_to_string(d.join("scrobblelog_queue.json")).unwrap().contains("[]"));
+    }
+
+    #[test]
+    fn reads_both_export_flavors_and_skips_bad_lines() {
+        let text = concat!(
+            r#"{"timeHuman":"December 15, 2026 at 19:34 GMT+01:00","timeMs":2000,"event":"scrobble","artist":"A","track":"T","album":"Al","durationMs":66000}"#, "\n",
+            "{\"timeMs\": 3000, \"artist\"\n",
+            r#"{"timeMs":1000,"event":"love","artist":"A","track":"T"}"#, "\n",
+            r#"{"timeHuman":"x","timeMs":3000,"event":"scrobble","artist":"B","track":"U","album":"","durationMs":0}"#, "\n",
+        );
+        let p = parse(text);
+        assert_eq!(p.len(), 2);
+        assert_eq!((p[0].time_ms, p[0].duration_ms, p[0].album.as_str()), (2000, 66000, "Al"));
+    }
+
+    #[test]
+    fn merges_files_counts_and_caches() {
+        let d = scratch("read");
+        let (a, b) = (d.join("a.jsonl"), d.join("b.jsonl"));
+        let l = |t: i64, ar: &str, tr: &str| format!("{{\"timeMs\":{t},\"event\":\"scrobble\",\"artist\":\"{ar}\",\"track\":\"{tr}\",\"album\":\"\",\"durationMs\":1000}}\n");
+        std::fs::write(&a, l(1000, "A", "x") + &l(3000, "A", "y") + &l(5000, "a", "X")).unwrap();
+        std::fs::write(&b, l(3000, "A", "Y") + &l(4000, "B", "z")).unwrap();
+        let mut r = Reader::default();
+        let all = r.read(&[a.clone(), b.clone(), d.join("missing.jsonl")]);
+        assert_eq!(all.iter().map(|p| p.time_ms).collect::<Vec<_>>(), [5000, 4000, 3000, 1000]);
+        let rec = recent(&all, 2);
+        assert_eq!((rec[0].played_at, rec[1].title.as_str()), (Some(5), "z"));
+        let t = top(&all, 10);
+        assert_eq!((t[0].title.as_str(), t[0].playcount), ("X", Some(2)));
+        assert_eq!(t.len(), 3);
+        // a changed file is read again
+        std::fs::write(&b, l(9000, "C", "w")).unwrap();
+        assert_eq!(r.read(&[a, b])[0].time_ms, 9000);
     }
 }
