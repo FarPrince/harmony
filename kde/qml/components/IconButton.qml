@@ -15,7 +15,7 @@ Item {
     property string tip: ""
     property real w: 40
     property real h: 40
-    property color fg: Theme.seamless && (toggled || tonal) ? "white" : toggled ? cs.fgSecondaryContainer : tonal ? cs.fgSecondaryContainer : cs.fgSurfaceVariant
+    property color fg: Theme.seamless && (toggled || tonal) ? "white" : toggled || tonal ? cs.fgSecondaryContainer : cs.fgSurfaceVariant
     signal clicked(var mouse)
     implicitWidth: w
     implicitHeight: h

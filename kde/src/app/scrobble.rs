@@ -151,7 +151,6 @@ impl App {
             "error": self.fm_error,
             "logPath": self.lib.cfg_str("scrobblelog.path", ""),
             "logDefault": self.default_log_path().to_string_lossy(),
-            "logHistory": self.lib.cfg_bool("scrobblelog.history", true),
             "logReadPaths": self.lib.cfg_strings("scrobblelog.readPaths").join(", "),
             "logImporting": self.log_importing,
             "logImport": self.log_import,
