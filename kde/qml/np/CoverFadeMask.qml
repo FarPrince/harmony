@@ -1,4 +1,5 @@
 import QtQuick
+import Harmony
 
 // The mask that lets Seamless's cover dissolve into the backdrop: opaque in the middle, fading out toward the edges.
 // With [corner] only the right and bottom edges fade, since the cover then sits in the window's corner. Hidden: it is
