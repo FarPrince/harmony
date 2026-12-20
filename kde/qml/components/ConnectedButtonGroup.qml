@@ -70,35 +70,21 @@ Row {
             readonly property real outer: g.h / 2
             readonly property real inner: Math.max(0, Math.min(outer, Theme.sm + (outer - Theme.sm) * t))
             readonly property real c: Math.max(0, Math.min(1, t))
-            readonly property color fg: Theme.mix(g.cs.fgSecondaryContainer, g.cs.fgPrimary, c)
+            readonly property color fg: Theme.seamless ? g.cs.fgSurface : Theme.mix(g.cs.fgSecondaryContainer, g.cs.fgPrimary, c)
+            /// Seamless: the selected segment is a soft white wash, the others are nothing
+            readonly property color fill: Theme.seamless ? Theme.alpha(g.cs.fgSurface, .16 * c) : Theme.mix(g.cs.secondaryContainer, g.cs.primary, c)
             width: content.implicitWidth + g.pad
             height: g.h
             Component.onCompleted: if (g._built) appear.start()
             NumberAnimation { id: appear; target: seg; property: "opacity"; from: 0; to: 1; duration: Theme.effects; easing.type: Easing.OutCubic }
-            // a rectangle with different left and right radii: two halves
-            Item {
+            // one rectangle with different left and right radii (several overlapping fills would stack the Seamless wash)
+            Rectangle {
                 anchors.fill: parent
-                clip: true
-                Rectangle {
-                    width: parent.width / 2 + seg.outer
-                    height: parent.height
-                    radius: seg.first ? seg.outer : seg.inner
-                    color: Theme.mix(g.cs.secondaryContainer, g.cs.primary, seg.c)
-                }
-                Rectangle {
-                    x: parent.width / 2 - seg.outer
-                    width: parent.width / 2 + seg.outer
-                    height: parent.height
-                    radius: seg.last ? seg.outer : seg.inner
-                    color: Theme.mix(g.cs.secondaryContainer, g.cs.primary, seg.c)
-                }
-                Rectangle {
-                    x: seg.outer
-                    width: parent.width - 2 * seg.outer
-                    height: parent.height
-                    color: Theme.mix(g.cs.secondaryContainer, g.cs.primary, seg.c)
-                    visible: width > 0
-                }
+                topLeftRadius: seg.first ? seg.outer : seg.inner
+                bottomLeftRadius: topLeftRadius
+                topRightRadius: seg.last ? seg.outer : seg.inner
+                bottomRightRadius: topRightRadius
+                color: seg.fill
             }
             Rectangle { // the state layer, in the segment's own shape
                 anchors.fill: parent

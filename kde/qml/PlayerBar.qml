@@ -19,6 +19,7 @@ Item {
     readonly property bool mini: mode === "mini"
     readonly property bool stacked: mode === "stacked"
     // the panels open over the dock itself: right-aligned with it, just above its top
+    signal closePanels()
     signal openAudioInfo(var item)
     signal openAudioPanel(var item)
     signal openLyricsPanel(var item)
@@ -51,8 +52,8 @@ Item {
         x: 12
         width: parent.width - 24
         height: parent.height - 12
-        radius: bar.mini ? Theme.xlPlus : Theme.xl
-        color: Theme.alpha(bar.cs.surfaceContainerHigh, 1 - bar.blend)
+        radius: Theme.seamless ? height / 2 : bar.mini ? Theme.xlPlus : Theme.xl
+        color: Theme.seamless ? Qt.rgba(0, 0, 0, .55 * (1 - bar.blend)) : Theme.alpha(bar.cs.surfaceContainerHigh, 1 - bar.blend)
         // stacked: a top row (the track, or nothing while Now playing shows it, then the tools at its end) [pad] in
         // from the top and the sides, above the controls
         /// the room the tools have: beside the centered controls in a row, or what the track leaves them on top
@@ -154,7 +155,7 @@ Item {
             y: dock.height - fromBottom
             opacity: bar.mini ? 0 : 1
             visible: opacity > 0
-            spacing: 0
+            spacing: Theme.seamless ? 10 : 0 // air between the buttons and the waveform
             Behavior on fromBottom { Spring {} }
             Behavior on width { enabled: lm.active; Spring {} }
             Behavior on opacity { NumberAnimation { duration: Theme.effects } }
@@ -246,14 +247,14 @@ Item {
             readonly property real fullW: 4 * 40 + 124 + chrome
             readonly property real shortW: 4 * 40 + 72 + chrome
             /// 0: as they are; 1: a shorter volume slider; 2: the panel buttons folded into ⋮ as well
-            readonly property int fold: dock.toolsRoom >= fullW ? 0 : dock.toolsRoom >= shortW ? 1 : 2
+            readonly property int fold: Theme.seamless ? 3 : dock.toolsRoom >= fullW ? 0 : dock.toolsRoom >= shortW ? 1 : 2
             property real inset: bar.stacked ? bar.pad : 16
             Behavior on inset { Spring {} }
             x: dock.width - inset - width
             property real fromBottom: bar.stacked ? bar.dockH - bar.pad : bar.dockH - (bar.dockH - height) / 2
             y: dock.height - fromBottom
             radius: height / 2
-            color: Theme.alpha(bar.cs.fgSurface, 0.07)
+            color: Theme.seamless ? "transparent" : Theme.alpha(bar.cs.fgSurface, 0.07)
             width: toolsRow.implicitWidth + 8
             height: bar.rowH
             opacity: bar.mini ? 0 : 1
@@ -270,16 +271,18 @@ Item {
                 Folding { shown: tools.fold < 2; IconButton { cs: bar.cs; icon: Icons.textFields; tip: "Lyrics settings"; onClicked: bar.openLyricsPanel(dock) } }
                 Folding {
                     id: moreBtn
-                    shown: tools.fold === 2
-                    IconButton { cs: bar.cs; icon: Icons.moreVert; tip: "More"; onClicked: toolsMenu.openUnder(moreBtn) }
+                    shown: tools.fold >= 2
+                    IconButton { cs: bar.cs; icon: Icons.moreVert; tip: "More"; onClicked: { bar.closePanels(); toolsMenu.openUnder(moreBtn) } }
                 }
                 IconButton {
+                    visible: tools.fold < 3
                     cs: bar.cs
                     icon: Backend.muted || Backend.volume === 0 ? Icons.volumeOff : Icons.volumeUp
                     tip: Backend.muted ? "Unmute" : "Mute"
                     onClicked: Backend.toggleMute()
                 }
                 MSlider {
+                    visible: tools.fold < 3
                     cs: bar.cs
                     width: tools.fold === 0 ? 124 : 72
                     Behavior on width { Spring { fast: true } }
@@ -287,7 +290,7 @@ Item {
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => Backend.setVolumeTo(v)
                 }
-                Item { width: tools.chrome - 2 * 4; height: 1 } // the slider's end clear of the pill's round one
+                Item { visible: tools.fold < 3; width: tools.chrome - 2 * 4; height: 1 } // the slider's end clear of the pill's round one
             }
         }
     }
@@ -299,7 +302,8 @@ Item {
             { label: "Audio info", icon: Icons.graphicEq, action: "info" },
             { label: "Control panel", icon: Icons.tune, action: "panel" },
             { label: "Lyrics settings", icon: Icons.textFields, action: "lyrics" },
-        ]
+        ].concat(Theme.seamless ? [null, { slider: true, icon: Icons.volumeUp, action: "volume" }] : [])
+        onSlid: (a, v) => Backend.setVolumeTo(v)
         onPicked: (a) => {
             if (a === "info") bar.openAudioInfo(dock)
             else if (a === "panel") bar.openAudioPanel(dock)

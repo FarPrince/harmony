@@ -35,7 +35,7 @@ Item {
         property string kind: ""
         property int badge: 0
         readonly property bool sel: Nav.stack[0].kind === kind
-        readonly property color fg: sel ? side.cs.fgSecondaryContainer : side.cs.fgSurfaceVariant
+        readonly property color fg: sel && !Theme.seamless ? side.cs.fgSecondaryContainer : sel ? side.cs.fgSurface : side.cs.fgSurfaceVariant
         width: side.width - 24
         height: 52 + 4
         Rectangle {
@@ -43,7 +43,7 @@ Item {
             width: parent.width
             height: 52
             radius: height / 2
-            color: ni.sel ? side.cs.secondaryContainer : "transparent"
+            color: ni.sel ? (Theme.seamless ? Theme.alpha(side.cs.fgSurface, .14) : side.cs.secondaryContainer) : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.fastEffects } }
             StateLayer { tint: ni.fg; hovered: ma.containsMouse; pressed: ma.pressed }
         }

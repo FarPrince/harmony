@@ -8,7 +8,13 @@ QtObject {
     /// The Backend singleton, set by the window (a singleton of this module importing the module would be a cycle).
     property QtObject backend: null
 
-    readonly property Scheme lib: Scheme { json: theme.backend ? theme.backend.scheme : ""; animate: true }
+    /// The Seamless style: no panel fills, and the whole window takes the playing cover's dark colors.
+    readonly property bool seamless: get("theme.style", "material") === "seamless"
+    readonly property Scheme lib: Scheme {
+        // Seamless uses the cover's own dark scheme everywhere, so going into Now playing changes nothing but the page
+        json: !theme.backend ? "" : theme.seamless && theme.backend.hasTrack && theme.backend.npScheme !== "" ? theme.backend.npScheme : theme.backend.scheme
+        animate: true
+    }
     readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : "" }
     /// The play bar belongs to both worlds: its colors blend from the library theme to the Now playing one.
     readonly property Scheme bar: Scheme { from: theme.lib; to: theme.np; t: theme.npProgress }

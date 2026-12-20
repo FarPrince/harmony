@@ -102,13 +102,17 @@ ApplicationWindow {
         flight.start(np)
     }
 
+    // ── Seamless: one backdrop from the playing cover's colors, under the library and Now playing alike ──
+    Loader { anchors.fill: parent; active: Theme.seamless; sourceComponent: SeamlessBackdrop {} }
+
     // ── Now playing's background, under everything; a new style fades in over the old one, which then unloads ──
     Item {
         id: npBg
         anchors.fill: parent
         visible: win.npT > 0
         opacity: win.npT
-        readonly property string style: Theme.get("np.background", "frosty")
+        // Seamless takes the Frosty look (the moving blur of the cover) unless Images or Gradient is picked in Settings
+        readonly property string style: Theme.seamless ? (["images", "gradient"].indexOf(Theme.get("np.background", "frosty")) >= 0 ? Theme.get("np.background", "frosty") : "frosty") : Theme.get("np.background", "frosty")
         property Loader front: bgA
         function comp(s) { return ({ gradient: gradientBg, images: imagesBg })[s] || frostyBg }
         onStyleChanged: {
@@ -139,8 +143,18 @@ ApplicationWindow {
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Theme.alpha(Theme.lib.primary, .28) }
+                    GradientStop { position: 0; color: Theme.alpha(Theme.lib.primary, Theme.seamless ? .5 : .28) }
                     GradientStop { position: 0.7; color: "transparent" }
+                }
+            }
+            // Seamless: a veil over the cover's glow, deeper toward the bottom, as on its other backgrounds
+            Rectangle {
+                anchors.fill: parent
+                visible: Theme.seamless
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .35) }
+                    GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .45) }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .6) }
                 }
             }
         }
@@ -250,6 +264,9 @@ ApplicationWindow {
                 anchors.topMargin: 4
                 width: parent.width
                 height: parent.height - y
+                // Seamless: the page fades out toward its top and bottom edges, as Now playing's lyrics and queue do
+                layer.enabled: Theme.seamless
+                layer.effect: EdgeFade { edge: 56 }
                 property PageSlot front: pa
                 property string lastKind: ""
                 readonly property var dest: Nav.dest
@@ -326,6 +343,7 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: navBar.top
+        onClosePanels: { audioPanel.close(); lyricsPanel.close(); audioInfo.close() }
         onOpenAudioInfo: (item) => win.showAudioInfo(item)
         onOpenAudioPanel: (item) => audioPanel.openOver(item)
         onOpenLyricsPanel: (item) => lyricsPanel.openOver(item)
