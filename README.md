@@ -30,7 +30,7 @@ Playback uses libmpv, tags are read with lofty, and your library is stored as JS
 **Fedora (x86_64 RPM):** download `harmony-<version>-1.<dist>.x86_64.rpm` from the [Releases page](https://github.com/FarPrince/harmony/releases), then:
 
 ```bash
-sudo dnf install ./harmony-2.3.0-1.fc45.x86_64.rpm
+sudo dnf install ./harmony-2.3.1-1.fc45.x86_64.rpm
 ```
 
 It pulls in Qt 6, libmpv and curl, and adds a `harmony` command, a menu entry and the icon. The RPM is built on Fedora 45 and tied to its Qt version, so other Fedora releases need a rebuild (see [Packaging](#packaging)). Then add your music in **Settings → Library**.
