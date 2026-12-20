@@ -83,9 +83,9 @@ Item {
         anchors.fill: parent
         z: 2 // above the pictures, whose z flips between 0 and 1 as they dissolve; at the default 0 the veil sat under the front one
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .70 - .28 * bd.np) }
-            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .78 - .24 * bd.np) }
-            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .90 - .06 * bd.np) }
+            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, .42 + .28 * bd.np) }
+            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, .54 + .24 * bd.np) }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .84 + .06 * bd.np) }
         }
     }
 }

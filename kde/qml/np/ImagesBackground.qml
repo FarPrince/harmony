@@ -42,9 +42,9 @@ Item {
         anchors.fill: parent
         visible: bg.ready.length > 0
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, Theme.seamless ? .42 : .5) }
-            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, Theme.seamless ? .54 : .5) }
-            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Theme.seamless ? .84 : .5) }
+            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, Theme.seamless ? .70 : .5) }
+            GradientStop { position: .5; color: Qt.rgba(0, 0, 0, Theme.seamless ? .78 : .5) }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Theme.seamless ? .90 : .5) }
         }
     }
 }
