@@ -21,6 +21,7 @@ Item {
     /// Seamless on Now playing: the waveform runs the whole width of the dock, under the transport row
     readonly property bool wide: Theme.seamless && integrated && mode === "full"
     // the panels open over the dock itself: right-aligned with it, just above its top
+    signal closePanels()
     signal openAudioInfo(var item)
     signal openAudioPanel(var item)
     signal openLyricsPanel(var item)
@@ -274,7 +275,7 @@ Item {
                 Folding {
                     id: moreBtn
                     shown: tools.fold >= 2
-                    IconButton { cs: bar.cs; icon: Icons.moreVert; tip: "More"; onClicked: toolsMenu.openUnder(moreBtn) }
+                    IconButton { cs: bar.cs; icon: Icons.moreVert; tip: "More"; onClicked: { bar.closePanels(); toolsMenu.openUnder(moreBtn) } }
                 }
                 IconButton {
                     visible: tools.fold < 3
