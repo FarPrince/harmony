@@ -18,8 +18,6 @@ Item {
     readonly property bool integrated: String(lm.value || "").endsWith("/np")
     readonly property bool mini: mode === "mini"
     readonly property bool stacked: mode === "stacked"
-    /// Seamless on Now playing: the waveform runs the whole width of the dock, under the transport row
-    readonly property bool wide: Theme.seamless && integrated && mode === "full"
     // the panels open over the dock itself: right-aligned with it, just above its top
     signal closePanels()
     signal openAudioInfo(var item)
@@ -60,7 +58,7 @@ Item {
         // from the top and the sides, above the controls
         /// the room the tools have: beside the centered controls in a row, or what the track leaves them on top
         readonly property real toolsRoom: bar.stacked ? (bar.integrated ? width - 2 * bar.pad : width - 2 * bar.pad - 180)
-                                                       : (width - (bar.wide ? 360 : controls.width)) / 2 - 24
+                                                       : (width - controls.width) / 2 - 24
 
         // cover, title, artists • album: opens Now playing
         Item {
@@ -151,7 +149,7 @@ Item {
         // transport and seek row, exactly centered in the window
         Column {
             id: controls
-            width: bar.wide ? dock.width - 4 * bar.pad : bar.stacked || bar.mini ? Math.min(560, dock.width - 2 * bar.pad) : Math.max(320, Math.min(560, dock.width * .44))
+            width: bar.stacked || bar.mini ? Math.min(560, dock.width - 2 * bar.pad) : Math.max(320, Math.min(560, dock.width * .44))
             x: (dock.width - width) / 2
             property real fromBottom: bar.stacked ? bar.pad + height : bar.mini ? 0 : bar.dockH - ((bar.dockH - height) / 2 + 4)
             y: dock.height - fromBottom
@@ -253,8 +251,7 @@ Item {
             property real inset: bar.stacked ? bar.pad : 16
             Behavior on inset { Spring {} }
             x: dock.width - inset - width
-            // Seamless's wide waveform takes the bottom of the dock, so the tools sit on the transport row above it
-            property real fromBottom: bar.stacked ? bar.dockH - bar.pad : bar.wide ? bar.dockH - 18 : bar.dockH - (bar.dockH - height) / 2
+            property real fromBottom: bar.stacked ? bar.dockH - bar.pad : bar.dockH - (bar.dockH - height) / 2
             y: dock.height - fromBottom
             radius: height / 2
             color: Theme.seamless ? "transparent" : Theme.alpha(bar.cs.fgSurface, 0.07)
