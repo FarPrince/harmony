@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 import Harmony
 
 // Now playing. From 840 px (Material 3's expanded width) two panes: the cover and its details on the left, lyrics or
@@ -78,12 +79,43 @@ Item {
                         blur: 30
                         color: Qt.rgba(0, 0, 0, .4)
                     }
+                    // Seamless: the cover has no edge of its own; it fades out into the backdrop on every side
+                    Item {
+                        id: coverFade
+                        visible: false
+                        width: left.art
+                        height: left.art
+                        layer.enabled: Theme.seamless
+                        Shape {
+                            anchors.fill: parent
+                            ShapePath {
+                                strokeColor: "transparent"
+                                fillGradient: RadialGradient {
+                                    centerX: coverFade.width / 2
+                                    centerY: coverFade.height / 2
+                                    centerRadius: coverFade.width / 2
+                                    focalX: centerX
+                                    focalY: centerY
+                                    GradientStop { position: 0; color: "white" }
+                                    GradientStop { position: .55; color: "white" }
+                                    GradientStop { position: 1; color: "transparent" }
+                                }
+                                startX: 0; startY: 0
+                                PathLine { x: coverFade.width; y: 0 }
+                                PathLine { x: coverFade.width; y: coverFade.height }
+                                PathLine { x: 0; y: coverFade.height }
+                                PathLine { x: 0; y: 0 }
+                            }
+                        }
+                    }
                     CoverArt {
                         anchors.centerIn: parent
                         cs: np.cs
                         track: Backend.curIndex
                         size: left.art
-                        radius: Theme.xl
+                        radius: Theme.seamless ? 0 : Theme.xl
+                        layer.enabled: Theme.seamless
+                        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverFade }
                         Component.onCompleted: Nav.probe("npCover", this)
                         Component.onDestruction: Nav.unprobe("npCover", this)
                     }

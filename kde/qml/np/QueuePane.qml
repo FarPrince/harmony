@@ -99,8 +99,8 @@ Item {
             required property string artist
             required property string time
             readonly property bool cur: index === Backend.queuePos
-            readonly property color fg: cur ? pane.cs.fgSecondaryContainer : pane.cs.fgSurface
-            readonly property color dim: cur ? Theme.alpha(pane.cs.fgSecondaryContainer, .75) : pane.cs.fgSurfaceVariant
+            readonly property color fg: cur && !Theme.seamless ? pane.cs.fgSecondaryContainer : pane.cs.fgSurface
+            readonly property color dim: cur && !Theme.seamless ? Theme.alpha(pane.cs.fgSecondaryContainer, .75) : pane.cs.fgSurfaceVariant
             width: list.width
             height: pane.rowExtent * (1 - gone)
             z: handle.drag.active ? 10 : 0
@@ -123,7 +123,7 @@ Item {
                     anchors.topMargin: 2
                     anchors.bottomMargin: 2
                     radius: Theme.lgPlus
-                    color: row.cur ? pane.cs.secondaryContainer : handle.drag.active ? pane.cs.surfaceContainerHigh : "transparent"
+                    color: row.cur ? (Theme.seamless ? Theme.alpha(pane.cs.fgSurface, .14) : pane.cs.secondaryContainer) : handle.drag.active ? pane.cs.surfaceContainerHigh : "transparent"
                     StateLayer { tint: row.fg; hovered: rma.containsMouse; pressed: rma.pressed }
                 }
                 MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true; onClicked: Backend.playQueueIndex(row.index) }

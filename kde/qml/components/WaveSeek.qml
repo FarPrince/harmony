@@ -13,7 +13,7 @@ Item {
     property string wave: Backend.curWave
     signal moved(real v)
     signal released(real v)
-    implicitHeight: 40
+    implicitHeight: 30
 
     readonly property real barW: 3
     readonly property real gap: 4

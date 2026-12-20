@@ -70,7 +70,9 @@ Row {
             readonly property real outer: g.h / 2
             readonly property real inner: Math.max(0, Math.min(outer, Theme.sm + (outer - Theme.sm) * t))
             readonly property real c: Math.max(0, Math.min(1, t))
-            readonly property color fg: Theme.mix(g.cs.fgSecondaryContainer, g.cs.fgPrimary, c)
+            readonly property color fg: Theme.seamless ? g.cs.fgSurface : Theme.mix(g.cs.fgSecondaryContainer, g.cs.fgPrimary, c)
+            /// Seamless: the selected segment is a soft white wash, the others are nothing
+            readonly property color fill: Theme.seamless ? Theme.alpha(g.cs.fgSurface, .16 * c) : Theme.mix(g.cs.secondaryContainer, g.cs.primary, c)
             width: content.implicitWidth + g.pad
             height: g.h
             Component.onCompleted: if (g._built) appear.start()
@@ -83,20 +85,20 @@ Row {
                     width: parent.width / 2 + seg.outer
                     height: parent.height
                     radius: seg.first ? seg.outer : seg.inner
-                    color: Theme.mix(g.cs.secondaryContainer, g.cs.primary, seg.c)
+                    color: seg.fill
                 }
                 Rectangle {
                     x: parent.width / 2 - seg.outer
                     width: parent.width / 2 + seg.outer
                     height: parent.height
                     radius: seg.last ? seg.outer : seg.inner
-                    color: Theme.mix(g.cs.secondaryContainer, g.cs.primary, seg.c)
+                    color: seg.fill
                 }
                 Rectangle {
                     x: seg.outer
                     width: parent.width - 2 * seg.outer
                     height: parent.height
-                    color: Theme.mix(g.cs.secondaryContainer, g.cs.primary, seg.c)
+                    color: seg.fill
                     visible: width > 0
                 }
             }
