@@ -229,6 +229,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fmFinish"]
         fn fm_finish(self: Pin<&mut Backend>);
+        /// logReadPaths sets the files besides the log that Recently played and Most played read (comma separated).
+        #[qinvokable]
+        #[cxx_name = "setLogReadPaths"]
+        fn set_log_read_paths(self: Pin<&mut Backend>, paths: &QString);
+        /// importLastfm merges a Last.fm export (CSV) into the local scrobble log.
+        #[qinvokable]
+        #[cxx_name = "importLastfm"]
+        fn import_lastfm(self: Pin<&mut Backend>, path: &QString);
         #[qinvokable]
         #[cxx_name = "fmDisconnect"]
         fn fm_disconnect(self: Pin<&mut Backend>);
@@ -1211,6 +1219,18 @@ impl qobject::Backend {
         self.sync();
     }
 
+    fn set_log_read_paths(self: Pin<&mut Self>, paths: &QString) {
+        let p = paths.to_string();
+        with(|a| a.set_log_read_paths(&p));
+        self.sync();
+    }
+
+    fn import_lastfm(self: Pin<&mut Self>, path: &QString) {
+        let p = path.to_string();
+        with(|a| a.import_lastfm(&p));
+        self.sync();
+    }
+
     fn fm_disconnect(self: Pin<&mut Self>) {
         with(|a| a.fm_disconnect());
         self.sync();
@@ -1294,19 +1314,20 @@ fn page_info(a: &mut App, kind: &str, arg: &str) -> Value {
             let mut local: Vec<usize> = items.iter().filter_map(|x| x.1).collect();
             local.sort_unstable();
             local.dedup();
+            let from = if a.lb_history_local { "your scrobble log" } else { "ListenBrainz" };
             let subtitle = if a.lb_history_loading {
-                format!("{tracks} · Loading from ListenBrainz…")
+                format!("{tracks} · Loading from {from}…")
             } else if a.lb_history_at.is_none() {
                 format!("{tracks} · {}", a.lb_error.clone().unwrap_or_else(|| "Not loaded yet".into()))
             } else {
-                format!("{tracks} from ListenBrainz · {} in your library", local.len())
+                format!("{tracks} from {from} · {} in your library", local.len())
             };
             json!({
                 "title": if kind == "recent" { "Recently played" } else { "Most played" },
                 "subtitle": subtitle,
                 "listenbrainz": true,
                 "loading": a.lb_history_loading,
-                "emptyText": "Nothing in your ListenBrainz history yet.",
+                "emptyText": if a.lb_history_local { "Nothing in your scrobble log yet." } else { "Nothing in your ListenBrainz history yet." },
             })
         }
         "recent" => {

@@ -52,16 +52,69 @@ impl App {
     fn default_log_path(&self) -> PathBuf {
         self.lib.store.dir.join("scrobbles.jsonl")
     }
-    /// Settings' "scrobblelog.path" (~ is the home folder), or scrobbles.jsonl in the data folder.
+    /// A path as typed in Settings (~ is the home folder).
+    fn expand(p: &str) -> PathBuf {
+        match p.strip_prefix("~/") {
+            Some(rest) => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest),
+            None => PathBuf::from(p),
+        }
+    }
+    /// Settings' "scrobblelog.path" (~ is the home folder), or scrobbles.jsonl in the data folder. Plays are written here.
     pub(super) fn log_path(&self) -> PathBuf {
         let set = self.lib.cfg_str("scrobblelog.path", "");
         match set.trim() {
             "" => self.default_log_path(),
-            p => match p.strip_prefix("~/") {
-                Some(rest) => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest),
-                None => PathBuf::from(p),
-            },
+            p => Self::expand(p),
         }
+    }
+    /// The files Recently played and Most played read: the log above and the "scrobblelog.readPaths" besides it (other
+    /// devices' logs, say).
+    pub(super) fn log_read_paths(&self) -> Vec<PathBuf> {
+        let mut v = vec![self.log_path()];
+        for p in self.lib.cfg_strings("scrobblelog.readPaths") {
+            let p = Self::expand(p.trim());
+            if !p.as_os_str().is_empty() && !v.contains(&p) {
+                v.push(p);
+            }
+        }
+        v
+    }
+    /// Recently played and Most played come from the log files: switched on in Settings, and one of them has content.
+    pub fn log_history_active(&self) -> bool {
+        self.lib.cfg_bool("scrobblelog.history", true) && self.log_read_paths().iter().any(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0))
+    }
+    /// Settings' list of extra files to read, as one line.
+    pub fn set_log_read_paths(&mut self, text: &str) {
+        let v: Vec<String> = text.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+        self.cfg_set("scrobblelog.readPaths", json!(v));
+        self.lb_changed();
+        self.lb_refresh_history(false);
+    }
+
+    /// Merges a Last.fm export (the CSV; [path] may be a file:// URL) into the log. It runs on the log's writer thread,
+    /// so a play that ends meanwhile is not lost.
+    pub fn import_lastfm(&mut self, path: &str) {
+        if self.log_importing {
+            return;
+        }
+        let csv = Self::expand(path.strip_prefix("file://").unwrap_or(path));
+        let log = self.log_path();
+        self.log_importing = true;
+        self.log_import = None;
+        self.lb_changed();
+        let p = self.post.clone();
+        self.log.job(move || {
+            let r = crate::core::lastfm_import::import(&csv, &log);
+            p(Box::new(move |a: &mut App| {
+                a.log_importing = false;
+                a.log_import = Some(match r {
+                    Ok(i) => format!("Added {} plays ({} were in the log already).", i.added, i.skipped),
+                    Err(e) => e,
+                });
+                a.lb_changed();
+                a.lb_refresh_history(false);
+            }));
+        });
     }
 
     // ── Last.fm ──
@@ -98,6 +151,10 @@ impl App {
             "error": self.fm_error,
             "logPath": self.lib.cfg_str("scrobblelog.path", ""),
             "logDefault": self.default_log_path().to_string_lossy(),
+            "logHistory": self.lib.cfg_bool("scrobblelog.history", true),
+            "logReadPaths": self.lib.cfg_strings("scrobblelog.readPaths").join(", "),
+            "logImporting": self.log_importing,
+            "logImport": self.log_import,
             "logPending": self.log_status.pending,
             "logError": self.log_status.error,
         })
