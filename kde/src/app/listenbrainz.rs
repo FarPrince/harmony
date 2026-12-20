@@ -381,7 +381,7 @@ impl App {
             if !paths.is_empty() {
                 let plays = reader.lock().map(|mut r| r.read(&paths)).unwrap_or_default();
                 if !plays.is_empty() || !remote {
-                    let (recent, top) = (scrobble_log::recent(&plays, 1000), scrobble_log::top(&plays, 1000));
+                    let (recent, top) = (scrobble_log::recent(&plays, 1000), scrobble_log::top(&plays, usize::MAX));
                     p(Box::new(move |a: &mut App| {
                         a.lb_history_loading = false;
                         let at = now_ms();
