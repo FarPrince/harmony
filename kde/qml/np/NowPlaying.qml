@@ -27,6 +27,8 @@ Item {
     readonly property real side: two ? (large ? 40 : 24) : Theme.margin
     readonly property real gap: large ? 40 : 24
     readonly property real topY: two ? 56 : 72
+    /// Seamless's two panes: the cover in the window's top left corner, as big as the details under it leave room
+    readonly property bool corner: Theme.seamless && two
 
     Item {
         id: stage
@@ -38,18 +40,20 @@ Item {
         Item {
             id: left
             visible: np.two || np.view === "cover"
-            x: np.side
-            y: np.topY
+            x: np.corner ? 0 : np.side
+            y: np.corner ? 0 : np.topY
             width: np.two ? (np.width - 2 * np.side - np.gap) * (np.large ? .5 : 5 / 11) : np.width - 2 * np.side
-            height: np.height - y - (np.two ? 24 : 16)
+            height: np.height - y - (np.corner ? 12 : np.two ? 24 : 16)
             Behavior on width { enabled: roomy.active; Spring {} }
             /// the cover takes what the details leave; too small to be worth showing, it steps aside for them
             readonly property real room: height - details.height - 20
-            readonly property real fit: Math.min(np.large ? 560 : 440, width, room)
+            readonly property real fit: np.corner ? Math.min(width, room) : Math.min(np.large ? 560 : 440, width, room)
             readonly property real art: fit < 96 ? 0 : fit
             Column {
                 id: leftCol
-                anchors.centerIn: parent
+                anchors.centerIn: np.corner ? null : parent
+                anchors.top: np.corner ? parent.top : undefined
+                anchors.left: np.corner ? parent.left : undefined
                 width: left.width
                 spacing: 0
                 // a new track's details fade in and rise 5% of their height, as Flutter's AnimatedSwitcher
@@ -88,22 +92,25 @@ Item {
                         Canvas {
                             anchors.fill: parent
                             onWidthChanged: requestPaint()
+                            property bool corner: np.corner
+                            onCornerChanged: requestPaint()
                             onPaint: {
-                                // soft on all four sides, as a rectangle: a horizontal ramp times a vertical one
-                                var c = getContext("2d"), w = width, h = height
+                                // soft where the cover meets the backdrop: all four sides, or only the right and bottom
+                                // ones when it sits in the window's corner. A horizontal ramp times a vertical one.
+                                var c = getContext("2d"), w = width, h = height, k = np.corner
                                 c.clearRect(0, 0, w, h)
                                 var gx = c.createLinearGradient(0, 0, w, 0)
-                                gx.addColorStop(0, "rgba(255,255,255,0)")
-                                gx.addColorStop(.28, "rgba(255,255,255,1)")
-                                gx.addColorStop(.72, "rgba(255,255,255,1)")
+                                gx.addColorStop(0, k ? "rgba(255,255,255,1)" : "rgba(255,255,255,0)")
+                                gx.addColorStop(k ? 0 : .28, "rgba(255,255,255,1)")
+                                gx.addColorStop(k ? .78 : .72, "rgba(255,255,255,1)")
                                 gx.addColorStop(1, "rgba(255,255,255,0)")
                                 c.fillStyle = gx
                                 c.fillRect(0, 0, w, h)
                                 c.globalCompositeOperation = "destination-in"
                                 var gy = c.createLinearGradient(0, 0, 0, h)
-                                gy.addColorStop(0, "rgba(255,255,255,0)")
-                                gy.addColorStop(.28, "rgba(255,255,255,1)")
-                                gy.addColorStop(.72, "rgba(255,255,255,1)")
+                                gy.addColorStop(0, k ? "rgba(255,255,255,1)" : "rgba(255,255,255,0)")
+                                gy.addColorStop(k ? 0 : .28, "rgba(255,255,255,1)")
+                                gy.addColorStop(k ? .72 : .72, "rgba(255,255,255,1)")
                                 gy.addColorStop(1, "rgba(255,255,255,0)")
                                 c.fillStyle = gy
                                 c.fillRect(0, 0, w, h)
@@ -111,7 +118,8 @@ Item {
                         }
                     }
                     CoverArt {
-                        anchors.centerIn: parent
+                        x: np.corner ? 0 : (parent.width - width) / 2
+                        y: (parent.height - height) / 2
                         cs: np.cs
                         track: Backend.curIndex
                         size: left.art

@@ -304,10 +304,10 @@ Item {
             { label: "Audio info", icon: Icons.graphicEq, action: "info" },
             { label: "Control panel", icon: Icons.tune, action: "panel" },
             { label: "Lyrics settings", icon: Icons.textFields, action: "lyrics" },
-        ].concat(Theme.seamless ? [{ label: Backend.muted ? "Unmute" : "Mute", icon: Backend.muted ? Icons.volumeUp : Icons.volumeOff, action: "mute" }] : [])
+        ].concat(Theme.seamless ? [null, { slider: true, icon: Icons.volumeUp, action: "volume" }] : [])
+        onSlid: (a, v) => Backend.setVolumeTo(v)
         onPicked: (a) => {
             if (a === "info") bar.openAudioInfo(dock)
-            else if (a === "mute") Backend.toggleMute()
             else if (a === "panel") bar.openAudioPanel(dock)
             else bar.openLyricsPanel(dock)
         }

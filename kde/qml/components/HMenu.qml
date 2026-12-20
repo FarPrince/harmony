@@ -11,6 +11,8 @@ Menu {
     /// [{label, icon, checked, action}]; a null entry is a separator.
     property var entries: []
     signal picked(var action)
+    /// A row with `slider: true` is a volume-style slider (0..1, its value Backend.volume): this fires as it moves.
+    signal slid(var action, real value)
     padding: 8
     implicitWidth: 260
     modal: false
@@ -45,7 +47,7 @@ Menu {
             id: it
             required property var modelData
             enabled: modelData !== null && modelData.enabled !== false
-            height: modelData === null ? 9 : 48
+            height: modelData === null ? 9 : modelData.slider ? 56 : 48
             text: modelData ? modelData.label : ""
             onTriggered: if (modelData) m.picked(modelData.action)
             contentItem: Item {
@@ -57,7 +59,7 @@ Menu {
                     color: Theme.alpha(m.cs.outlineVariant, 0.5)
                 }
                 Row {
-                    visible: it.modelData !== null
+                    visible: it.modelData !== null && !it.modelData.slider
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
                     leftPadding: 4
@@ -77,6 +79,27 @@ Menu {
                         font.weight: Font.Medium
                         anchors.verticalCenter: parent.verticalCenter
                     }
+                }
+            }
+            // the slider row keeps the menu open while it is dragged
+            Row {
+                parent: it.contentItem
+                visible: it.modelData !== null && it.modelData.slider === true
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 14
+                leftPadding: 4
+                Icon {
+                    icon: it.modelData && it.modelData.icon ? it.modelData.icon : ""
+                    size: 20
+                    color: m.cs.fgSurfaceVariant
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                MSlider {
+                    cs: m.cs
+                    width: m.implicitWidth - 16 - 4 - 20 - 14 - 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    value: Backend.muted ? 0 : Backend.volume
+                    onMoved: (v) => m.slid(it.modelData.action, v)
                 }
             }
             background: Rectangle {
