@@ -171,6 +171,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "artistImage"]
         fn artist_image(self: &Backend, name: &QString) -> QString;
+        #[qinvokable]
         #[cxx_name = "blurredImage"]
         fn blurred_image(self: &Backend, path: &QString) -> QString;
         #[qinvokable]
