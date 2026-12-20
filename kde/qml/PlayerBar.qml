@@ -156,7 +156,7 @@ Item {
             y: dock.height - fromBottom
             opacity: bar.mini ? 0 : 1
             visible: opacity > 0
-            spacing: 0
+            spacing: Theme.seamless ? 10 : 0 // air between the buttons and the waveform
             Behavior on fromBottom { Spring {} }
             Behavior on width { enabled: lm.active; Spring {} }
             Behavior on opacity { NumberAnimation { duration: Theme.effects } }
