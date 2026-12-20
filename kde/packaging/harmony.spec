@@ -47,6 +47,13 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sun Dec 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.4.0-1
+- New Seamless theme style: the playing cover's own colors under the whole window, a waveform seek bar, and a cover that fades into the backdrop on Now playing
+- Recently played and Most played can come from the scrobble log files (this device's and others, such as the phone's), and a Last.fm export (CSV) can be imported into the log
+- Now playing: queue pane layout, with Clear queue under the pane in the two-pane layout
+- The play bar's popups close on a press outside, on their own button and on another button
+- The About section is gone from Settings
+
 * Tue Dec 15 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.0-1
 - Every play is scrobbled to Last.fm, ListenBrainz and a local JSONL log, each with its own switch and retry queue
 - Charts, Recently played, Most played and details now come from ListenBrainz; custom ranges and the Last.fm report are gone, and an Insights view is new
