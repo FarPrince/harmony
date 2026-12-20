@@ -119,6 +119,9 @@ pub struct App {
     log_importing: bool,
     /// Whether the history lists now come from the log files (else from ListenBrainz).
     pub lb_history_local: bool,
+    /// Whether one of the log files had content at the last look, and whether a look is under way.
+    log_has_plays: bool,
+    log_probing: bool,
     lb_flushing: bool,
     lb_again: bool,
     lb_busy: bool,
@@ -243,6 +246,8 @@ impl App {
             log_import: None,
             log_importing: false,
             lb_history_local: false,
+            log_has_plays: false,
+            log_probing: false,
             lb_flushing: false,
             lb_again: false,
             lb_busy: false,
@@ -309,7 +314,7 @@ impl App {
         app.lb_load_cached_stats();
         app.retry_scrobbles(); // anything queued while offline
         app.lb_load_cached_history();
-        app.lb_refresh_history_if_stale(5 * 60, false);
+        app.log_probe(Some(5 * 60)); // then the lists refresh, from the log or ListenBrainz
         app.index_lyrics();
         if !app.lib.folders.is_empty() && app.lib.cfg_bool("refreshOnStart", true) {
             app.scan(false);
@@ -789,6 +794,10 @@ impl App {
     /// The track's waveform (see core::waveform), or "" while it is being decoded on the worker pool (covers_rev
     /// changes when it is) or when the file cannot be decoded.
     pub fn waveform(&mut self, i: usize) -> String {
+        // only the Seamless style draws it, so the other styles never pay for the decode
+        if self.lib.cfg_str("theme.style", "material") != "seamless" {
+            return String::new();
+        }
         let path = self.lib.tracks[i].path.clone();
         if let Some(w) = self.waves.get(&path) {
             return w.clone().unwrap_or_default();

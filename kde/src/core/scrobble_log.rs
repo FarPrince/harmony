@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
-use std::time::SystemTime;
 
 const KEPT: usize = 500;
 const MONTHS: [&str; 12] =
@@ -134,7 +133,7 @@ pub fn parse(text: &str) -> Vec<Play> {
         .collect()
 }
 
-type Stamp = (SystemTime, u64);
+type Stamp = (i64, u64);
 
 /// The parsed files of the last read, so that a file is only read again when its size or time changed.
 #[derive(Default)]
@@ -151,7 +150,7 @@ impl Reader {
                 self.0.remove(p);
                 continue;
             };
-            let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+            let stamp = (super::library::mtime_ms(&meta), meta.len());
             if self.0.get(p).is_none_or(|(s, _)| *s != stamp) {
                 let Ok(bytes) = std::fs::read(p) else { continue };
                 self.0.insert(p.clone(), (stamp, Arc::new(parse(&String::from_utf8_lossy(&bytes)))));
