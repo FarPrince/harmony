@@ -47,6 +47,8 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Sun Dec 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.1-1
+- Waveform animates only while visible; log files are read off the UI thread; small cleanups
 * Tue Dec 15 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.0-1
 - Every play is scrobbled to Last.fm, ListenBrainz and a local JSONL log, each with its own switch and retry queue
 - Charts, Recently played, Most played and details now come from ListenBrainz; custom ranges and the Last.fm report are gone, and an Insights view is new
