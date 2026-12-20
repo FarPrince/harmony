@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Harmony
 
 // Cover, title and artists • album gliding between the play bar and Now playing. The real pieces register under a
@@ -89,45 +88,20 @@ Item {
         readonly property real fade: Math.max(0, Math.min(1, f.opening ? f.e : 1 - f.e))
         /// the mask's alpha at the cover's faded edges
         readonly property real edge: 1 - fade
-        readonly property bool corner: Theme.twoPane
         readonly property real k: big > 0 ? r.width / big : 1
         x: r.x; y: r.y
-        component Ramp: Item {
-            id: ramp
-            property int orientation: Gradient.Horizontal
-            visible: false
-            layer.enabled: true
-            width: fly.big; height: fly.big
-            Rectangle {
-                anchors.fill: parent
-                gradient: Gradient {
-                    orientation: ramp.orientation
-                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, fly.corner ? 1 : fly.edge) }
-                    GradientStop { position: fly.corner ? 0.001 : .28; color: "white" }
-                    GradientStop { position: ramp.orientation === Gradient.Horizontal && fly.corner ? .78 : .72; color: "white" }
-                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, fly.edge) }
-                }
-            }
-        }
-        Ramp { id: rampX }
-        Ramp { id: rampY; orientation: Gradient.Vertical }
-        Item {
+        FadedItem {
             width: fly.big; height: fly.big
             transformOrigin: Item.TopLeft
             scale: fly.k
-            layer.enabled: Theme.seamless
-            layer.effect: MultiEffect { maskEnabled: true; maskSource: rampY; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-            Item {
-                anchors.fill: parent
-                layer.enabled: Theme.seamless
-                layer.effect: MultiEffect { maskEnabled: true; maskSource: rampX; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                CoverArt {
-                    cs: f.toCs
-                    track: Backend.curIndex
-                    size: fly.big
-                    radius: (Theme.seamless ? (f.opening ? f.lerp(Theme.lg, 0) : f.lerp(0, Theme.lg))
-                                            : (f.opening ? f.lerp(Theme.lg, Theme.xl) : f.lerp(Theme.xl, Theme.lg))) / Math.max(.01, fly.k)
-                }
+            corner: Theme.twoPane
+            edge: fly.edge
+            CoverArt {
+                cs: f.toCs
+                track: Backend.curIndex
+                size: fly.big
+                radius: (Theme.seamless ? (f.opening ? f.lerp(Theme.lg, 0) : f.lerp(0, Theme.lg))
+                                        : (f.opening ? f.lerp(Theme.lg, Theme.xl) : f.lerp(Theme.xl, Theme.lg))) / Math.max(.01, fly.k)
             }
         }
     }

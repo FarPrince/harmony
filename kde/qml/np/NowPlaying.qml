@@ -46,7 +46,12 @@ Item {
             height: np.height - y - (np.corner ? 12 : np.two ? 24 : 16)
             Behavior on width { enabled: roomy.active; Spring {} }
             /// the cover takes what the details leave; too small to be worth showing, it steps aside for them
-            readonly property real room: height - details.height - 20
+            readonly property real room: height - reserve
+            /// what the details under the cover take; kept from their last layout (not bound to it) because their
+            /// width follows the cover's, and the cover's size follows their height
+            property real reserve: 160
+            /// the width the details center in: the cover's own in the corner layout, so they sit under it
+            readonly property real textW: np.corner && art > 0 ? art : width
             readonly property real fit: np.corner ? Math.min(width, room) : Math.min(np.large ? 560 : 440, width, room)
             readonly property real art: fit < 96 ? 0 : fit
             Column {
@@ -83,36 +88,39 @@ Item {
                         color: Qt.rgba(0, 0, 0, .4)
                     }
                     // Seamless: the cover has no edge of its own; it fades out into the backdrop
-                    CoverFadeMask { id: coverFade; width: left.art; height: left.art; corner: np.corner }
-                    CoverArt {
+                    FadedItem {
                         x: np.corner ? 0 : (parent.width - width) / 2
                         y: (parent.height - height) / 2
-                        cs: np.cs
-                        track: Backend.curIndex
-                        size: left.art
-                        radius: Theme.seamless ? 0 : Theme.xl
-                        layer.enabled: Theme.seamless
-                        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverFade; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                        Component.onCompleted: Nav.probe("npCover", this)
-                        Component.onDestruction: Nav.unprobe("npCover", this)
+                        width: left.art
+                        height: left.art
+                        corner: np.corner
+                        CoverArt {
+                            cs: np.cs
+                            track: Backend.curIndex
+                            size: left.art
+                            radius: Theme.seamless ? 0 : Theme.xl
+                            Component.onCompleted: Nav.probe("npCover", this)
+                            Component.onDestruction: Nav.unprobe("npCover", this)
+                        }
                     }
                 }
                 Item { width: 1; height: 20; visible: left.art > 0 }
                 Column {
                     id: details
-                    width: parent.width
+                    width: left.textW
+                    onHeightChanged: if (Math.abs(left.reserve - (height + 20)) > .5) left.reserve = height + 20
                     spacing: 0
                     Bubble {
                         cs: np.cs
                         padH: 22
                         padV: 8
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(implicitWidth, left.width)
+                        width: Math.min(implicitWidth, left.textW)
                         opacity: Nav.flying ? 0 : 1
                         Component.onCompleted: Nav.probe("npTitle", this)
                         Component.onDestruction: Nav.unprobe("npTitle", this)
                         Text {
-                            width: Math.max(0, Math.min(implicitWidth, left.width - 44))
+                            width: Math.max(0, Math.min(implicitWidth, left.textW - 44))
                             text: Backend.curTitle
                             color: np.cs.fgSurface
                             font.pixelSize: Theme.compact ? Theme.headlineSmall - 2 : Theme.titleLarge
@@ -129,14 +137,14 @@ Item {
                         padH: 18
                         padV: 8
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(implicitWidth, left.width)
+                        width: Math.min(implicitWidth, left.textW)
                         opacity: Nav.flying ? 0 : 1
                         Component.onCompleted: Nav.probe("npMeta", this)
                         Component.onDestruction: Nav.unprobe("npMeta", this)
                         // the artists and the album share the pill's width: the album keeps up to 45% of it
                         Row {
                             id: metaRow
-                            readonly property real room: Math.max(0, left.width - 36)
+                            readonly property real room: Math.max(0, left.textW - 36)
                             readonly property real albumKeep: Math.min(album.implicitWidth, room * .45)
                             ArtistLinks {
                                 id: artists
@@ -162,11 +170,11 @@ Item {
                         padH: 18
                         padV: 8
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(implicitWidth, left.width)
+                        width: Math.min(implicitWidth, left.textW)
                         Row {
                             Text { id: year; visible: Backend.curYear > 0; text: Backend.curYear + " • "; color: np.cs.fgSurfaceVariant; font.pixelSize: Theme.body }
                             LinkText {
-                                width: Math.max(0, Math.min(implicitWidth, left.width - 36 - (year.visible ? year.implicitWidth : 0)))
+                                width: Math.max(0, Math.min(implicitWidth, left.textW - 36 - (year.visible ? year.implicitWidth : 0)))
                                 text: Backend.curGenre
                                 color: np.cs.fgSurfaceVariant
                                 font.pixelSize: Theme.body
@@ -184,10 +192,10 @@ Item {
                         padV: 4
                         clickable: true
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(implicitWidth, left.width)
+                        width: Math.min(implicitWidth, left.textW)
                         onClicked: Nav.dialog("audioInfo", format)
                         Text {
-                            width: Math.max(0, Math.min(implicitWidth, left.width - 28))
+                            width: Math.max(0, Math.min(implicitWidth, left.textW - 28))
                             elide: Text.ElideRight
                             text: Backend.formatLine.toUpperCase()
                             color: np.cs.fgSurfaceVariant
@@ -204,7 +212,8 @@ Item {
         Item {
             id: right
             visible: np.two || np.view === "lyrics" || np.view === "queue"
-            x: np.two ? left.x + left.width + np.gap : np.side
+            // beside the cover; in the corner layout the cover can be narrower than its column, and the pane takes that room
+            x: np.two ? left.x + (np.corner && left.art > 0 ? left.art : left.width) + np.gap : np.side
             // the pane starts level with the cover's top; the count and Clear queue, then the Lyrics | Queue buttons, sit under it
             y: np.two ? (left.art > 0 ? left.y + leftCol.y : np.topY) : np.topY - 4
             width: np.width - x - np.side
