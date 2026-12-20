@@ -111,8 +111,8 @@ ApplicationWindow {
         anchors.fill: parent
         visible: win.npT > 0
         opacity: win.npT
-        // Seamless takes the Frosty look (the moving blur of the cover) unless Images or Gradient is picked in Settings
-        readonly property string style: Theme.seamless ? (["images", "gradient"].indexOf(Theme.get("np.background", "frosty")) >= 0 ? Theme.get("np.background", "frosty") : "frosty") : Theme.get("np.background", "frosty")
+        // an unknown style (Seamless offers only Images and Gradient besides the default) gets Frosty from comp()
+        readonly property string style: Theme.get("np.background", "frosty")
         property Loader front: bgA
         function comp(s) { return ({ gradient: gradientBg, images: imagesBg })[s] || frostyBg }
         onStyleChanged: {

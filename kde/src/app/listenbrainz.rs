@@ -375,7 +375,8 @@ impl App {
         self.lb_changed();
         let (conn, user) = (self.lb_conn(), self.lb_user());
         let p = self.post.clone();
-        let (paths, reader, remote) = (if self.log_history_active() { self.log_read_paths() } else { Vec::new() }, self.log_reader.clone(), self.lb_history_remote());
+        let paths = if self.log_history_active() { self.log_read_paths() } else { Vec::new() };
+        let (reader, remote) = (self.log_reader.clone(), self.lb_history_remote());
         std::thread::spawn(move || {
             // the log files first: they are on this disk, they hold what ListenBrainz may not, and they cost no request
             if !paths.is_empty() {

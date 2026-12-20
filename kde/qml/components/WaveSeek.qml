@@ -38,7 +38,7 @@ Item {
     property real fraction: dragging ? dragFraction : target
     // between the position reports, one a second, the played part glides on instead of stepping
     Behavior on fraction {
-        enabled: Backend.windowActive && Backend.playing && !s.dragging
+        enabled: s.visible && Backend.windowActive && Backend.playing && !s.dragging
         NumberAnimation { duration: 1000; easing.type: Easing.Linear }
     }
 
