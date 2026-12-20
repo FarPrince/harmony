@@ -17,8 +17,22 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         Text { text: Theme.fmtTime(r.cur); color: r.cs.fgSurfaceVariant; font.pixelSize: 12 }
     }
+    // Seamless draws the track's waveform, on Now playing and in the library's play bar alike
+    readonly property bool bars: Theme.seamless
+    WaveSeek {
+        visible: r.bars
+        cs: r.cs
+        width: r.width - 2 * 6 - left.width * 2
+        anchors.verticalCenter: parent.verticalCenter
+        value: Math.max(0, Math.min(r.total, Backend.position))
+        max: r.total > 0 ? r.total : 1
+        enabled_: r.total > 0
+        onMoved: (v) => r.drag = v
+        onReleased: (v) => { Backend.seek(v); r.drag = -1 }
+    }
     WavySlider {
         id: wave
+        visible: !r.bars
         cs: r.cs
         width: r.width - 2 * 6 - left.width * 2
         anchors.verticalCenter: parent.verticalCenter

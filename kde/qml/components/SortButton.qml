@@ -10,6 +10,8 @@ Row {
     /// [{key, label}]
     property var options: []
     spacing: 2
+    readonly property color fill: Theme.seamless ? Theme.alpha(cs.fgSurface, .16) : cs.secondaryContainer
+    readonly property color fg: Theme.seamless ? cs.fgSurface : cs.fgSecondaryContainer
     readonly property var parts: String(Theme.get("sort." + pageKey, options.length ? options[0].key + ":asc" : "")).split(":")
     readonly property string key: parts[0]
     readonly property bool asc: parts.length < 2 || parts[1] !== "desc"
@@ -23,17 +25,17 @@ Row {
         id: left
         width: lrow.implicitWidth + 36
         height: 44
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.cs.secondaryContainer
-            Rectangle { anchors.right: parent.right; width: 22; height: parent.height; radius: Theme.sm; color: parent.color } }
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.cs.fgSecondaryContainer; opacity: lma.pressed ? .12 : lma.containsMouse ? .08 : 0 }
+        Rectangle { anchors.fill: parent; radius: 22; color: sb.fill
+            Rectangle { anchors.right: parent.right; width: 22; height: parent.height; radius: Theme.sm; color: parent.color; visible: !Theme.seamless } }
+        Rectangle { anchors.fill: parent; radius: 22; color: sb.fg; opacity: lma.pressed ? .12 : lma.containsMouse ? .08 : 0 }
         Row {
             id: lrow
             anchors.centerIn: parent
             spacing: 8
-            Icon { icon: Icons.sort; size: 20; color: sb.cs.fgSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
+            Icon { icon: Icons.sort; size: 20; color: sb.fg; anchors.verticalCenter: parent.verticalCenter }
             Text {
                 text: "Sort by: " + sb.current.label
-                color: sb.cs.fgSecondaryContainer
+                color: sb.fg
                 font.pixelSize: Theme.body
                 font.weight: Font.DemiBold
                 anchors.verticalCenter: parent.verticalCenter
@@ -50,13 +52,13 @@ Row {
     Item {
         width: 52
         height: 44
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.cs.secondaryContainer
-            Rectangle { anchors.left: parent.left; width: 22; height: parent.height; radius: Theme.sm; color: parent.color } }
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.cs.fgSecondaryContainer; opacity: rma.pressed ? .12 : rma.containsMouse ? .08 : 0 }
+        Rectangle { anchors.fill: parent; radius: 22; color: sb.fill
+            Rectangle { anchors.left: parent.left; width: 22; height: parent.height; radius: Theme.sm; color: parent.color; visible: !Theme.seamless } }
+        Rectangle { anchors.fill: parent; radius: 22; color: sb.fg; opacity: rma.pressed ? .12 : rma.containsMouse ? .08 : 0 }
         Icon {
             anchors.centerIn: parent
             icon: Icons.arrowUpward
-            color: sb.cs.fgSecondaryContainer
+            color: sb.fg
             rotation: sb.asc ? 0 : 180
             Behavior on rotation { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.fastOvershoot } }
         }

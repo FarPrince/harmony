@@ -25,7 +25,7 @@ Item {
         y: nb.height - nb.full
         width: nb.width
         height: nb.full
-        color: nb.cs.surfaceContainer
+        color: Theme.seamless ? Qt.rgba(0, 0, 0, .35) : nb.cs.surfaceContainer
 
         Row {
             anchors.fill: parent
@@ -48,7 +48,7 @@ Item {
                         width: it.sel ? 64 : 0
                         radius: 16
                         opacity: it.sel ? 1 : 0
-                        color: nb.cs.secondaryContainer
+                        color: Theme.seamless ? Theme.alpha(nb.cs.fgSurface, .16) : nb.cs.secondaryContainer
                         Behavior on width { Spring { fast: true } }
                         Behavior on opacity { NumberAnimation { duration: Theme.fastEffects } }
                     }

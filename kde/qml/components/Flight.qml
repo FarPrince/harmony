@@ -76,18 +76,33 @@ Item {
     }
     function mix(a, b) { return Qt.rgba(lerp(a.r, b.r), lerp(a.g, b.g), lerp(a.b, b.b), lerp(a.a, b.a)) }
 
-    // the cover: drawn at the bigger end's size, scaled to the rect
+    // the cover: drawn at the bigger end's size, scaled to the rect. In Seamless Now playing's cover fades into the
+    // backdrop at its edges; the flying one wears the same fade, its strength following the flight, so the edges
+    // dissolve on the way and the cover never disappears. The mask is two plain gradients (one per axis, applied one
+    // after the other, which multiplies them) because they draw at once, unlike a canvas that is painted late.
     Item {
+        id: fly
         readonly property rect r: f.at(0)
         readonly property real big: f.from && f.to ? Math.max(f.from[0].width, f.to[0].width) : 1
+        /// 0 as the cover leaves or arrives at the play bar, 1 at Now playing
+        readonly property real fade: Math.max(0, Math.min(1, f.opening ? f.e : 1 - f.e))
+        /// the mask's alpha at the cover's faded edges
+        readonly property real edge: 1 - fade
+        readonly property real k: big > 0 ? r.width / big : 1
         x: r.x; y: r.y
-        CoverArt {
-            cs: f.toCs
-            track: Backend.curIndex
-            size: parent.big
+        FadedItem {
+            width: fly.big; height: fly.big
             transformOrigin: Item.TopLeft
-            scale: parent.big > 0 ? parent.r.width / parent.big : 1
-            radius: (f.opening ? f.lerp(Theme.lg, Theme.xl) : f.lerp(Theme.xl, Theme.lg)) / Math.max(.01, scale)
+            scale: fly.k
+            corner: Theme.twoPane
+            edge: fly.edge
+            CoverArt {
+                cs: f.toCs
+                track: Backend.curIndex
+                size: fly.big
+                radius: (Theme.seamless ? (f.opening ? f.lerp(Theme.lg, 0) : f.lerp(0, Theme.lg))
+                                        : (f.opening ? f.lerp(Theme.lg, Theme.xl) : f.lerp(Theme.xl, Theme.lg))) / Math.max(.01, fly.k)
+            }
         }
     }
     component Pill: Rectangle {

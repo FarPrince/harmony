@@ -24,13 +24,13 @@ Item {
         height: b.size
         scale: 1 - 0.05 * b.press
         radius: Math.max(4, Math.min(b.size / 2, (b.size / 2 + (b.size * 0.3 - b.size / 2) * b.t) * (1 - 0.35 * b.press)))
-        color: b.enabled_ ? b.cs.primary : Theme.alpha(b.cs.fgSurface, 0.12)
+        color: b.enabled_ ? (Theme.seamless ? "transparent" : b.cs.primary) : Theme.alpha(b.cs.fgSurface, 0.12)
         StateLayer { tint: b.cs.fgPrimary; hovered: area.containsMouse && b.enabled_; pressed: false }
         Icon {
             anchors.centerIn: parent
             icon: b.playing ? Icons.pause : Icons.playArrow
             size: b.size * 0.5
-            color: b.enabled_ ? b.cs.fgPrimary : Theme.alpha(b.cs.fgSurface, 0.38)
+            color: b.enabled_ ? (Theme.seamless ? "white" : b.cs.fgPrimary) : Theme.alpha(b.cs.fgSurface, 0.38)
         }
     }
     MouseArea {
