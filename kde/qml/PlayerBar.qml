@@ -248,7 +248,7 @@ Item {
             readonly property real fullW: 4 * 40 + 124 + chrome
             readonly property real shortW: 4 * 40 + 72 + chrome
             /// 0: as they are; 1: a shorter volume slider; 2: the panel buttons folded into ⋮ as well
-            readonly property int fold: dock.toolsRoom >= fullW ? 0 : dock.toolsRoom >= shortW ? 1 : 2
+            readonly property int fold: Theme.seamless ? 3 : dock.toolsRoom >= fullW ? 0 : dock.toolsRoom >= shortW ? 1 : 2
             property real inset: bar.stacked ? bar.pad : 16
             Behavior on inset { Spring {} }
             x: dock.width - inset - width
@@ -273,16 +273,18 @@ Item {
                 Folding { shown: tools.fold < 2; IconButton { cs: bar.cs; icon: Icons.textFields; tip: "Lyrics settings"; onClicked: bar.openLyricsPanel(dock) } }
                 Folding {
                     id: moreBtn
-                    shown: tools.fold === 2
+                    shown: tools.fold >= 2
                     IconButton { cs: bar.cs; icon: Icons.moreVert; tip: "More"; onClicked: toolsMenu.openUnder(moreBtn) }
                 }
                 IconButton {
+                    visible: tools.fold < 3
                     cs: bar.cs
                     icon: Backend.muted || Backend.volume === 0 ? Icons.volumeOff : Icons.volumeUp
                     tip: Backend.muted ? "Unmute" : "Mute"
                     onClicked: Backend.toggleMute()
                 }
                 MSlider {
+                    visible: tools.fold < 3
                     cs: bar.cs
                     width: tools.fold === 0 ? 124 : 72
                     Behavior on width { Spring { fast: true } }
@@ -290,7 +292,7 @@ Item {
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => Backend.setVolumeTo(v)
                 }
-                Item { width: tools.chrome - 2 * 4; height: 1 } // the slider's end clear of the pill's round one
+                Item { visible: tools.fold < 3; width: tools.chrome - 2 * 4; height: 1 } // the slider's end clear of the pill's round one
             }
         }
     }
@@ -302,9 +304,10 @@ Item {
             { label: "Audio info", icon: Icons.graphicEq, action: "info" },
             { label: "Control panel", icon: Icons.tune, action: "panel" },
             { label: "Lyrics settings", icon: Icons.textFields, action: "lyrics" },
-        ]
+        ].concat(Theme.seamless ? [{ label: Backend.muted ? "Unmute" : "Mute", icon: Backend.muted ? Icons.volumeUp : Icons.volumeOff, action: "mute" }] : [])
         onPicked: (a) => {
             if (a === "info") bar.openAudioInfo(dock)
+            else if (a === "mute") Backend.toggleMute()
             else if (a === "panel") bar.openAudioPanel(dock)
             else bar.openLyricsPanel(dock)
         }

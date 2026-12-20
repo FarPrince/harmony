@@ -17,8 +17,8 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         Text { text: Theme.fmtTime(r.cur); color: r.cs.fgSurfaceVariant; font.pixelSize: 12 }
     }
-    // Seamless draws the track's waveform on Now playing, where the bar has the room
-    readonly property bool bars: Theme.seamless && Nav.npOpen
+    // Seamless draws the track's waveform, on Now playing and in the library's play bar alike
+    readonly property bool bars: Theme.seamless
     WaveSeek {
         visible: r.bars
         cs: r.cs

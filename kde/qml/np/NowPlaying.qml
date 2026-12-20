@@ -89,14 +89,24 @@ Item {
                             anchors.fill: parent
                             onWidthChanged: requestPaint()
                             onPaint: {
-                                var c = getContext("2d"), r = width / 2
-                                c.clearRect(0, 0, width, height)
-                                var g = c.createRadialGradient(r, r, 0, r, r, r)
-                                g.addColorStop(0, "rgba(255,255,255,1)")
-                                g.addColorStop(.55, "rgba(255,255,255,1)")
-                                g.addColorStop(1, "rgba(255,255,255,0)")
-                                c.fillStyle = g
-                                c.fillRect(0, 0, width, height)
+                                // soft on all four sides, as a rectangle: a horizontal ramp times a vertical one
+                                var c = getContext("2d"), w = width, h = height
+                                c.clearRect(0, 0, w, h)
+                                var gx = c.createLinearGradient(0, 0, w, 0)
+                                gx.addColorStop(0, "rgba(255,255,255,0)")
+                                gx.addColorStop(.28, "rgba(255,255,255,1)")
+                                gx.addColorStop(.72, "rgba(255,255,255,1)")
+                                gx.addColorStop(1, "rgba(255,255,255,0)")
+                                c.fillStyle = gx
+                                c.fillRect(0, 0, w, h)
+                                c.globalCompositeOperation = "destination-in"
+                                var gy = c.createLinearGradient(0, 0, 0, h)
+                                gy.addColorStop(0, "rgba(255,255,255,0)")
+                                gy.addColorStop(.28, "rgba(255,255,255,1)")
+                                gy.addColorStop(.72, "rgba(255,255,255,1)")
+                                gy.addColorStop(1, "rgba(255,255,255,0)")
+                                c.fillStyle = gy
+                                c.fillRect(0, 0, w, h)
                             }
                         }
                     }
@@ -220,25 +230,54 @@ Item {
             id: right
             visible: np.two || np.view === "lyrics" || np.view === "queue"
             x: np.two ? left.x + left.width + np.gap : np.side
-            y: np.two ? np.topY : np.topY - 4
+            // the pane starts level with the cover's top; the count and Clear queue, then the Lyrics | Queue buttons, sit under it
+            y: np.two ? (left.art > 0 ? left.y + leftCol.y : np.topY) : np.topY - 4
             width: np.width - x - np.side
             height: np.height - y - (np.two ? 24 : 8)
+            readonly property bool footer: np.two && np.paneTab === "queue" && Backend.queueLen > 0
+            readonly property real footerHeight: np.two ? Theme.npPaneHeader + 8 : 0
+            Item {
+                id: queueFooter
+                visible: right.footer
+                x: 0
+                y: paneBox.height + 8
+                width: parent.width
+                height: Theme.npPaneHeader
+                Text {
+                    x: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !Theme.seamless
+                    text: Theme.count("track", Backend.queueLen)
+                    color: np.cs.fgSurfaceVariant
+                    font.pixelSize: Theme.bodySmall
+                }
+                PillButton {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    h: 40
+                    cs: np.cs
+                    kind: "text"
+                    text: "Clear queue"
+                    onClicked: Backend.clearQueue()
+                }
+            }
             ConnectedButtonGroup {
                 id: tabs
                 visible: np.two
                 cs: np.cs
                 anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height - height
                 maxWidth: right.width
                 segments: [{ value: "lyrics", label: "Lyrics", icon: Icons.lyrics },
-                           { value: "queue", label: "Queue · " + Backend.queueLen, icon: Icons.queueMusic }]
+                           { value: "queue", label: Theme.seamless ? "Queue" : "Queue · " + Backend.queueLen, icon: Icons.queueMusic }]
                 selected: Nav.npTab
                 onChanged: (v) => { Nav.npTab = v; Nav.npView = v }
             }
             Item {
                 id: paneBox
-                y: np.two ? tabs.height + 8 : 0
                 width: parent.width
-                height: parent.height - y
+                height: parent.height - (np.two ? tabs.height + 8 + right.footerHeight : 0)
                 LyricsPane {
                     anchors.fill: parent
                     cs: np.cs
@@ -252,7 +291,7 @@ Item {
                     visible: opacity > 0
                     opacity: np.paneTab === "queue" ? 1 : 0
                     Behavior on opacity { enabled: np.two; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
-                    sourceComponent: QueuePane { cs: np.cs }
+                    sourceComponent: QueuePane { cs: np.cs; showHeader: !np.two }
                 }
             }
         }
@@ -288,7 +327,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Theme.effects } }
         segments: [{ value: "cover", label: "Cover", icon: Icons.album },
                    { value: "lyrics", label: "Lyrics", icon: Icons.lyrics },
-                   { value: "queue", label: "Queue · " + Backend.queueLen, icon: Icons.queueMusic }]
+                   { value: "queue", label: Theme.seamless ? "Queue" : "Queue · " + Backend.queueLen, icon: Icons.queueMusic }]
         selected: Nav.npView
         onChanged: (v) => { Nav.npView = v; if (v !== "cover") Nav.npTab = v }
     }

@@ -3,15 +3,19 @@ import QtQuick.Controls.Basic
 import Harmony
 
 // The queue: the playing row's top sits where the lyrics keep the current line, a third of the way down; the list's
-// edges fade out; drag a row by its handle to move it. Clear queue sits in a header row above the list. A removed
+// edges fade out; drag a row by its handle to move it. Clear queue sits in a header row above the list (or under the
+// pane, where Now playing puts it). A removed
 // row folds away before it goes, so the ones below glide up. On a narrow pane the row numbers step aside.
 Item {
     id: pane
     property QtObject cs: Theme.np
     readonly property real rowExtent: 72
-    /// Where the playing row's top sits, in the list: a third of the way down the pane, as the lyrics' current line.
-    readonly property real anchorY: height / 3 - list.y
+    /// Where the playing row's top sits, in the list: a third of the way down the pane, as the lyrics' current line. Under the
+    /// cover's top (no header) it sits two rows down, so the rows above it start where the cover does.
+    readonly property real anchorY: (showHeader ? height / 3 : Math.min(height / 3, rowExtent * 2)) - list.y
     readonly property bool slim: width < 440
+    /// The track count and Clear queue; Now playing draws them under the pane in its two-pane layout and turns this off.
+    property bool showHeader: true
 
     QueueList { id: q }
     Component.onCompleted: { q.reload(); Qt.callLater(() => scrollTo(true)) }
@@ -47,11 +51,12 @@ Item {
     Item {
         id: header
         width: parent.width
-        height: q.count > 0 ? Theme.npPaneHeader : 0
-        visible: q.count > 0
+        height: q.count > 0 && pane.showHeader ? Theme.npPaneHeader : 0
+        visible: q.count > 0 && pane.showHeader
         Text {
             x: 12
             anchors.verticalCenter: parent.verticalCenter
+            visible: !Theme.seamless
             text: Theme.count("track", q.count)
             color: pane.cs.fgSurfaceVariant
             font.pixelSize: Theme.bodySmall
@@ -79,7 +84,7 @@ Item {
         // the edges fade out between the same lines as the lyrics' (the top fade starts from nothing at the header, so
         // a row going under it has no straight edge)
         layer.enabled: visible
-        layer.effect: EdgeFade { edge: pane.height * .22; band: Theme.npPaneHeader; above: list.y }
+        layer.effect: EdgeFade { edge: pane.height * (pane.showHeader ? .22 : .1); band: pane.showHeader ? Theme.npPaneHeader : 0; above: list.y }
         model: q
         topMargin: pane.anchorY - 2
         bottomMargin: list.height - pane.anchorY
