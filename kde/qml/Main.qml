@@ -264,6 +264,9 @@ ApplicationWindow {
                 anchors.topMargin: 4
                 width: parent.width
                 height: parent.height - y
+                // Seamless: the page fades out toward its top and bottom edges, as Now playing's lyrics and queue do
+                layer.enabled: Theme.seamless
+                layer.effect: EdgeFade { edge: 56 }
                 property PageSlot front: pa
                 property string lastKind: ""
                 readonly property var dest: Nav.dest
