@@ -555,7 +555,6 @@ Flickable {
                 }
             }
         }
-
     }
 
     ConfirmDialog {
