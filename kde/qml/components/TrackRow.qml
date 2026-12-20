@@ -24,16 +24,16 @@ Item {
 
     readonly property bool playing: Backend.curIndex === track && track >= 0
     readonly property bool selected: Nav.selecting && Nav.isSelected("track", String(track))
-    readonly property color fg: selected ? cs.fgPrimaryContainer : playing ? cs.fgSecondaryContainer : cs.fgSurface
+    readonly property color fg: selected ? cs.fgPrimaryContainer : playing && !Theme.seamless ? cs.fgSecondaryContainer : cs.fgSurface
     readonly property color dim: selected ? Theme.alpha(cs.fgPrimaryContainer, .8)
-                                 : playing ? Theme.alpha(cs.fgSecondaryContainer, .8) : cs.fgSurfaceVariant
+                                 : playing && !Theme.seamless ? Theme.alpha(cs.fgSecondaryContainer, .8) : cs.fgSurfaceVariant
 
     Rectangle {
         anchors.fill: parent
         anchors.topMargin: 2
         anchors.bottomMargin: 2
         radius: Theme.lgPlus
-        color: row.selected ? row.cs.primaryContainer : row.playing ? row.cs.secondaryContainer : "transparent"
+        color: row.selected ? row.cs.primaryContainer : row.playing ? (Theme.seamless ? Theme.alpha(row.cs.fgSurface, .14) : row.cs.secondaryContainer) : "transparent"
         StateLayer { tint: row.fg; hovered: ma.containsMouse; pressed: ma.pressed }
     }
     MouseArea {

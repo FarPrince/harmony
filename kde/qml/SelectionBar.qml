@@ -14,7 +14,7 @@ Rectangle {
         Behavior on y { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.fastOvershoot } }
     }
     radius: Theme.xl
-    color: cs.surfaceContainerHighest
+    color: Theme.seamless ? Qt.rgba(0, 0, 0, .6) : cs.surfaceContainerHighest
     width: row.implicitWidth + 24
     height: 64
     Row {

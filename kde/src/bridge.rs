@@ -56,6 +56,7 @@ pub mod qobject {
         #[qproperty(i32, cur_year)]
         #[qproperty(QString, cur_path)]
         #[qproperty(QString, cur_blurred)]
+        #[qproperty(QString, cur_wave)]
         #[qproperty(QString, format_line)]
         #[qproperty(f64, position)]
         #[qproperty(f64, duration)]
@@ -170,6 +171,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "artistImage"]
         fn artist_image(self: &Backend, name: &QString) -> QString;
+        #[qinvokable]
         #[cxx_name = "blurredImage"]
         fn blurred_image(self: &Backend, path: &QString) -> QString;
         #[qinvokable]
@@ -229,6 +231,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fmFinish"]
         fn fm_finish(self: Pin<&mut Backend>);
+        /// logReadPaths sets the files besides the log that Recently played and Most played read (comma separated).
+        #[qinvokable]
+        #[cxx_name = "setLogReadPaths"]
+        fn set_log_read_paths(self: Pin<&mut Backend>, paths: &QString);
+        /// importLastfm merges a Last.fm export (CSV) into the local scrobble log.
+        #[qinvokable]
+        #[cxx_name = "importLastfm"]
+        fn import_lastfm(self: Pin<&mut Backend>, path: &QString);
         #[qinvokable]
         #[cxx_name = "fmDisconnect"]
         fn fm_disconnect(self: Pin<&mut Backend>);
@@ -445,6 +455,7 @@ pub struct BackendRust {
     cur_year: i32,
     cur_path: QString,
     cur_blurred: QString,
+    cur_wave: QString,
     format_line: QString,
     position: f64,
     duration: f64,
@@ -508,6 +519,7 @@ struct Snapshot {
     year: i32,
     path: String,
     blurred: String,
+    wave: String,
     format_line: String,
     position: f64,
     duration: f64,
@@ -602,6 +614,7 @@ impl qobject::Backend {
                     }
                 };
                 s.blurred = url(a.blurred(i));
+                s.wave = a.waveform(i);
                 s.format_line = a.audio_format_line();
                 if s.duration <= 0.0 {
                     s.duration = a.lib.tracks[i].duration;
@@ -689,6 +702,7 @@ impl qobject::Backend {
         b.as_mut().set_cur_year(s.year);
         b.as_mut().set_cur_path(qs(&s.path));
         b.as_mut().set_cur_blurred(qs(&s.blurred));
+        b.as_mut().set_cur_wave(qs(&s.wave));
         b.as_mut().set_format_line(qs(&s.format_line));
         b.as_mut().set_cur_index(s.cur);
         b.as_mut().set_has_track(s.has_track);
@@ -1211,6 +1225,18 @@ impl qobject::Backend {
         self.sync();
     }
 
+    fn set_log_read_paths(self: Pin<&mut Self>, paths: &QString) {
+        let p = paths.to_string();
+        with(|a| a.set_log_read_paths(&p));
+        self.sync();
+    }
+
+    fn import_lastfm(self: Pin<&mut Self>, path: &QString) {
+        let p = path.to_string();
+        with(|a| a.import_lastfm(&p));
+        self.sync();
+    }
+
     fn fm_disconnect(self: Pin<&mut Self>) {
         with(|a| a.fm_disconnect());
         self.sync();
@@ -1294,19 +1320,20 @@ fn page_info(a: &mut App, kind: &str, arg: &str) -> Value {
             let mut local: Vec<usize> = items.iter().filter_map(|x| x.1).collect();
             local.sort_unstable();
             local.dedup();
+            let from = if a.lb_history_local { "your scrobble log" } else { "ListenBrainz" };
             let subtitle = if a.lb_history_loading {
-                format!("{tracks} · Loading from ListenBrainz…")
+                format!("{tracks} · Loading from {from}…")
             } else if a.lb_history_at.is_none() {
                 format!("{tracks} · {}", a.lb_error.clone().unwrap_or_else(|| "Not loaded yet".into()))
             } else {
-                format!("{tracks} from ListenBrainz · {} in your library", local.len())
+                format!("{tracks} from {from} · {} in your library", local.len())
             };
             json!({
                 "title": if kind == "recent" { "Recently played" } else { "Most played" },
                 "subtitle": subtitle,
                 "listenbrainz": true,
                 "loading": a.lb_history_loading,
-                "emptyText": "Nothing in your ListenBrainz history yet.",
+                "emptyText": if a.lb_history_local { "Nothing in your scrobble log yet." } else { "Nothing in your ListenBrainz history yet." },
             })
         }
         "recent" => {

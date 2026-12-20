@@ -4,6 +4,7 @@
 use super::App;
 use crate::core::listenbrainz::{self, Conn, LbEntry, LbError, Pending};
 use crate::core::model::{norm, now_ms};
+use crate::core::scrobble_log;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -320,8 +321,13 @@ impl App {
     }
 
     /// Recently played and Most played come from ListenBrainz: switched on in Settings, connected, and the user known.
-    pub fn lb_history_active(&self) -> bool {
+    fn lb_history_remote(&self) -> bool {
         self.lib.cfg_bool("listenbrainz.history", true) && self.lb_connected()
+    }
+
+    /// Recently played and Most played come from the scrobble log files when they have plays, else from ListenBrainz.
+    pub fn lb_history_active(&self) -> bool {
+        self.log_history_active() || self.lb_history_remote()
     }
 
     pub fn lb_set_use_history(&mut self, on: bool) {
@@ -333,6 +339,10 @@ impl App {
     }
 
     pub(super) fn lb_load_cached_history(&mut self) {
+        // the log files, when they are used, are read at start instead
+        if self.log_history_active() {
+            return;
+        }
         let Some(j) = self.lib.store.read("listenbrainz_history") else { return };
         if j["user"].as_str() != Some(self.lb_user().as_str()) {
             return;
@@ -349,6 +359,8 @@ impl App {
     /// list (Recently played asks with 30 s as it opens, so "3 min ago" stays true; Most played with 5 minutes).
     pub fn lb_refresh_history_if_stale(&mut self, max_age: i64, recent_only: bool) {
         let at = if recent_only { self.lb_history_at } else { self.lb_top_at };
+        // a switch of source in Settings counts as stale
+        let at = at.filter(|_| self.lb_history_local == self.log_history_active());
         if at.is_some_and(|at| now_ms() - at < max_age * 1000) {
             return;
         }
@@ -363,7 +375,30 @@ impl App {
         self.lb_changed();
         let (conn, user) = (self.lb_conn(), self.lb_user());
         let p = self.post.clone();
+        let (paths, reader, remote) = (if self.log_history_active() { self.log_read_paths() } else { Vec::new() }, self.log_reader.clone(), self.lb_history_remote());
         std::thread::spawn(move || {
+            // the log files first: they are on this disk, they hold what ListenBrainz may not, and they cost no request
+            if !paths.is_empty() {
+                let plays = reader.lock().map(|mut r| r.read(&paths)).unwrap_or_default();
+                if !plays.is_empty() || !remote {
+                    let (recent, top) = (scrobble_log::recent(&plays, 1000), scrobble_log::top(&plays, usize::MAX));
+                    p(Box::new(move |a: &mut App| {
+                        a.lb_history_loading = false;
+                        let at = now_ms();
+                        (a.lb_recent, a.lb_top, a.lb_history_local) = (recent, top, true);
+                        (a.lb_history_at, a.lb_top_at) = (Some(at), Some(at));
+                        a.lb_changed();
+                    }));
+                    return;
+                }
+            }
+            if !remote {
+                p(Box::new(|a: &mut App| {
+                    a.lb_history_loading = false;
+                    a.lb_changed();
+                }));
+                return;
+            }
             let r = conn.recent(&user, 1000);
             let t = match (&r, recent_only) {
                 (Ok(_), false) => Some(conn.top_recordings(&user, 1000)),
@@ -379,6 +414,7 @@ impl App {
                 });
                 match got {
                     Ok((r, t)) if a.lb_user() == user => {
+                        a.lb_history_local = false;
                         let at = now_ms();
                         // what plays now has no time: it is dated now
                         a.lb_recent = r

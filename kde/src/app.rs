@@ -11,6 +11,7 @@ use crate::core::model::{fmt_time, Track};
 use crate::core::mpv::Event;
 use crate::core::palette;
 use crate::core::scrobble_log::{self, ScrobbleLog};
+use crate::core::waveform;
 use crate::core::player::{Effect, Player, ReplayGain};
 use crate::core::queue::Repeat;
 use crate::core::store::Store;
@@ -69,6 +70,9 @@ pub struct App {
     pending_covers: HashSet<String>,
     blurred: HashMap<String, Option<String>>,
     pending_blur: HashSet<String>,
+    /// Waveforms by track path (None: the file could not be decoded) and the ones being made.
+    waves: HashMap<String, Option<String>>,
+    pending_waves: HashSet<String>,
     /// Artist pictures by artist name (None: there is none), the names being looked up, and those waiting to be
     /// looked up online (two at a time).
     artist_images: HashMap<String, Option<String>>,
@@ -108,6 +112,13 @@ pub struct App {
     fm_error: Option<String>,
     log: ScrobbleLog,
     log_status: scrobble_log::Status,
+    /// The parsed log files behind Recently played and Most played, shared with the threads that read them.
+    log_reader: Arc<Mutex<scrobble_log::Reader>>,
+    /// What the last import of a Last.fm export said, and whether one is under way.
+    log_import: Option<String>,
+    log_importing: bool,
+    /// Whether the history lists now come from the log files (else from ListenBrainz).
+    pub lb_history_local: bool,
     lb_flushing: bool,
     lb_again: bool,
     lb_busy: bool,
@@ -196,6 +207,8 @@ impl App {
             pending_covers: HashSet::new(),
             blurred: HashMap::new(),
             pending_blur: HashSet::new(),
+            waves: HashMap::new(),
+            pending_waves: HashSet::new(),
             artist_images: HashMap::new(),
             pending_artists: HashSet::new(),
             artist_queue: VecDeque::new(),
@@ -226,6 +239,10 @@ impl App {
             fm_error: None,
             log,
             log_status: Default::default(),
+            log_reader: Default::default(),
+            log_import: None,
+            log_importing: false,
+            lb_history_local: false,
             lb_flushing: false,
             lb_again: false,
             lb_busy: false,
@@ -767,6 +784,27 @@ impl App {
         }
         let name = format!("blur-{}.png", self.lib.cover_key(i));
         self.blur_once(src, name, 480, 9.0)
+    }
+
+    /// The track's waveform (see core::waveform), or "" while it is being decoded on the worker pool (covers_rev
+    /// changes when it is) or when the file cannot be decoded.
+    pub fn waveform(&mut self, i: usize) -> String {
+        let path = self.lib.tracks[i].path.clone();
+        if let Some(w) = self.waves.get(&path) {
+            return w.clone().unwrap_or_default();
+        }
+        if self.pending_waves.insert(path.clone()) {
+            let post = self.post.clone();
+            let _ = self.pool.send(Box::new(move || {
+                let made = waveform::waveform(&path);
+                post(Box::new(move |a| {
+                    a.pending_waves.remove(&path);
+                    a.waves.insert(path, made);
+                    a.covers_rev += 1;
+                }));
+            }));
+        }
+        String::new()
     }
 
     /// The artist's picture as a file path: a local artist.jpg (or folder.jpg in a folder named after the artist),

@@ -29,7 +29,7 @@ Flickable {
         property bool first: false
         property bool last: false
         width: parent ? parent.width : 400
-        color: page.cs.surfaceContainer
+        color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .07) : page.cs.surfaceContainer
         topLeftRadius: first ? Theme.xl : Theme.xs + 1
         topRightRadius: topLeftRadius
         bottomLeftRadius: last ? Theme.xl : Theme.xs + 1
@@ -56,7 +56,7 @@ Flickable {
         font.pixelSize: Theme.body
         selectByMouse: true
         leftPadding: 14
-        background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
+        background: Rectangle { radius: Theme.lg; color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .1) : page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
     }
 
     // a library or lyrics folder: its icon, the path, a remove button
@@ -221,6 +221,18 @@ Flickable {
             }
             SettingsRow {
                 cs: page.cs
+                title: "Style"
+                subtitle: "Seamless drops the panels: the window takes the playing cover's colors"
+                ConnectedButtonGroup {
+                    cs: page.cs
+                    h: 40
+                    segments: [{ value: "material", label: "Material" }, { value: "seamless", label: "Seamless" }]
+                    selected: Theme.get("theme.style", "material")
+                    onChanged: (v) => Theme.set("theme.style", v)
+                }
+            }
+            SettingsRow {
+                cs: page.cs
                 title: "Accent color"
                 implicitHeight: 76
                 Row {
@@ -287,7 +299,7 @@ Flickable {
                     leftPadding: 14
                     onTextEdited: parent.edited()
                     onAccepted: parent.accepted()
-                    background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
+                    background: Rectangle { radius: Theme.lg; color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .1) : page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
                 }
             }
             Column {
@@ -473,6 +485,7 @@ Flickable {
 
         Section { text: "Scrobble log" }
         Toggle { title: "Add each play to a local file"; subtitle: "One JSON line a play, in Pano Scrobbler's export format."; key: "scrobblelog.enabled"; first: true }
+        Toggle { title: "Use the log for Recently played and Most played"; subtitle: "Read before ListenBrainz is asked, which is used when the files have no plays."; key: "scrobblelog.history" }
         Box {
             last: true
             height: logCol.height + 32
@@ -482,10 +495,29 @@ Flickable {
                 y: 16
                 width: parent.width - 32
                 spacing: 10
+                Text { width: parent.width; text: "Log file that plays are added to"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
                 Input {
                     placeholderText: fms.st.logDefault || ""
                     stored: fms.st.logPath || ""
                     onEditingFinished: if (text !== (fms.st.logPath || "")) Theme.set("scrobblelog.path", text.trim())
+                }
+                Text { width: parent.width; text: "Also read these files (separate with commas), for example another device's log synced by Syncthing"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Input {
+                    placeholderText: "~/Music/scrobbles_android.jsonl"
+                    stored: fms.st.logReadPaths || ""
+                    onEditingFinished: if (text !== (fms.st.logReadPaths || "")) Backend.setLogReadPaths(text)
+                }
+                Row {
+                    spacing: 12
+                    PillButton { cs: page.cs; kind: "outlined"; text: "Import Last.fm export…"; enabled_: !fms.st.logImporting; onClicked: importPick.open() }
+                    Text { anchors.verticalCenter: parent.verticalCenter; visible: fms.st.logImporting === true; text: "Importing…"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12 }
+                }
+                Text { visible: !!fms.st.logImport; width: parent.width; text: fms.st.logImport || ""; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
+                FileDialog {
+                    id: importPick
+                    title: "Last.fm export"
+                    nameFilters: ["Last.fm export (*.csv)", "All files (*)"]
+                    onAccepted: Backend.importLastfm(selectedFile.toString())
                 }
                 Text {
                     visible: !!fms.st.logError

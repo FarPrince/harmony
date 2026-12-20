@@ -11,8 +11,9 @@ Item {
     property bool enabled_: true
     property real h: 44
     signal clicked()
-    readonly property color bgColor: kind === "filled" ? cs.primary : kind === "tonal" ? cs.secondaryContainer : "transparent"
-    readonly property color fg: kind === "filled" ? cs.fgPrimary : kind === "tonal" ? cs.fgSecondaryContainer : cs.primary
+    readonly property color bgColor: Theme.seamless ? (kind === "filled" || kind === "tonal" ? Theme.alpha(cs.fgSurface, .16) : "transparent")
+                                     : kind === "filled" ? cs.primary : kind === "tonal" ? cs.secondaryContainer : "transparent"
+    readonly property color fg: Theme.seamless ? cs.fgSurface : kind === "filled" ? cs.fgPrimary : kind === "tonal" ? cs.fgSecondaryContainer : cs.primary
     implicitHeight: h
     implicitWidth: row.implicitWidth + (icon !== "" ? 16 + 24 : 24 + 24)
     opacity: enabled_ ? 1 : 0.38
@@ -22,7 +23,7 @@ Item {
         radius: area.pressed ? 14 : height / 2
         color: b.bgColor
         border.width: b.kind === "outlined" ? 1 : 0
-        border.color: b.cs.outlineVariant
+        border.color: Theme.seamless ? Theme.alpha(b.cs.fgSurface, .35) : b.cs.outlineVariant
         Behavior on radius { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         StateLayer { tint: b.fg; hovered: area.containsMouse && b.enabled_; pressed: area.pressed }
     }
