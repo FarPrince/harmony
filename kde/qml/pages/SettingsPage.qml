@@ -473,6 +473,7 @@ Flickable {
 
         Section { text: "Scrobble log" }
         Toggle { title: "Add each play to a local file"; subtitle: "One JSON line a play, in Pano Scrobbler's export format."; key: "scrobblelog.enabled"; first: true }
+        Toggle { title: "Use the log for Recently played and Most played"; subtitle: "Read before ListenBrainz is asked, which is used when the files have no plays."; key: "scrobblelog.history" }
         Box {
             last: true
             height: logCol.height + 32
@@ -486,6 +487,24 @@ Flickable {
                     placeholderText: fms.st.logDefault || ""
                     stored: fms.st.logPath || ""
                     onEditingFinished: if (text !== (fms.st.logPath || "")) Theme.set("scrobblelog.path", text.trim())
+                }
+                Text { width: parent.width; text: "Also read these files (separate with commas), for example another device's log synced by Syncthing"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Input {
+                    placeholderText: "~/Music/scrobbles_android.jsonl"
+                    stored: fms.st.logReadPaths || ""
+                    onEditingFinished: if (text !== (fms.st.logReadPaths || "")) Backend.setLogReadPaths(text)
+                }
+                Row {
+                    spacing: 12
+                    PillButton { cs: page.cs; kind: "outlined"; text: "Import Last.fm export…"; enabled_: !fms.st.logImporting; onClicked: importPick.open() }
+                    Text { anchors.verticalCenter: parent.verticalCenter; visible: fms.st.logImporting === true; text: "Importing…"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12 }
+                }
+                Text { visible: !!fms.st.logImport; width: parent.width; text: fms.st.logImport || ""; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
+                FileDialog {
+                    id: importPick
+                    title: "Last.fm export"
+                    nameFilters: ["Last.fm export (*.csv)", "All files (*)"]
+                    onAccepted: Backend.importLastfm(selectedFile.toString())
                 }
                 Text {
                     visible: !!fms.st.logError
