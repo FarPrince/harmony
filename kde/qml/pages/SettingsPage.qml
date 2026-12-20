@@ -483,6 +483,7 @@ Flickable {
                 y: 16
                 width: parent.width - 32
                 spacing: 10
+                Text { width: parent.width; text: "Log file that plays are added to"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
                 Input {
                     placeholderText: fms.st.logDefault || ""
                     stored: fms.st.logPath || ""
