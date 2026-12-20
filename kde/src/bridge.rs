@@ -1232,7 +1232,9 @@ impl qobject::Backend {
     }
 
     fn import_lastfm(self: Pin<&mut Self>, path: &QString) {
-        let p = path.to_string();
+        // a file dialog's URL is percent-encoded
+        let raw = path.to_string();
+        let p = raw.strip_prefix("file://").map(percent_decode).unwrap_or_else(|| raw.clone());
         with(|a| a.import_lastfm(&p));
         self.sync();
     }

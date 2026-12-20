@@ -307,7 +307,7 @@ Item {
         onPicked: (a) => {
             if (a === "info") bar.openAudioInfo(dock)
             else if (a === "panel") bar.openAudioPanel(dock)
-            else bar.openLyricsPanel(dock)
+            else if (a === "lyrics") bar.openLyricsPanel(dock)
         }
     }
 }
