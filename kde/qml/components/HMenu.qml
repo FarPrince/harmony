@@ -96,7 +96,7 @@ Menu {
                 }
                 MSlider {
                     cs: m.cs
-                    width: m.implicitWidth - 16 - 4 - 20 - 14 - 16 // a 16 px inset on its right, as the icon has on its left (the handle sits flush at full volume)
+                    width: Math.max(40, it.contentItem.width - 4 - 20 - 14 - 4) // what the row leaves: the item's own padding is already off contentItem, so this ends as far from the right edge as the icon starts from the left
                     anchors.verticalCenter: parent.verticalCenter
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => m.slid(it.modelData.action, v)
