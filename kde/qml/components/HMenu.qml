@@ -96,7 +96,7 @@ Menu {
                 }
                 MSlider {
                     cs: m.cs
-                    width: m.implicitWidth - 16 - 4 - 20 - 14 - 8
+                    width: m.implicitWidth - 16 - 4 - 20 - 14 - 4
                     anchors.verticalCenter: parent.verticalCenter
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => m.slid(it.modelData.action, v)

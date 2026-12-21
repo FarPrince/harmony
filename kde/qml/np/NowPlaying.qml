@@ -214,23 +214,24 @@ Item {
             visible: np.two || np.view === "lyrics" || np.view === "queue"
             // beside the cover; in the corner layout the cover can be narrower than its column, and the pane takes that room
             x: np.two ? left.x + (np.corner && left.art > 0 ? left.art : left.width) + np.gap : np.side
-            // the pane starts level with the cover's top; the count and Clear queue, then the Lyrics | Queue buttons, sit under it
+            // the pane starts level with the cover's top; the Lyrics | Queue buttons sit under it, with the count and Clear queue either side of them
             y: np.two ? (left.art > 0 ? left.y + leftCol.y : np.topY) : np.topY - 4
             width: np.width - x - np.side
             height: np.height - y - (np.two ? 24 : 8)
             readonly property bool footer: np.two && np.paneTab === "queue" && Backend.queueLen > 0
-            readonly property real footerHeight: np.two ? Theme.npPaneHeader + 8 : 0
+            // the room on each side of the Lyrics | Queue buttons, which the count and Clear queue share the row with
+            readonly property real side: (width - tabs.width) / 2
             Item {
                 id: queueFooter
                 visible: right.footer
                 x: 0
-                y: paneBox.height + 8
+                y: parent.height - tabs.height
                 width: parent.width
-                height: Theme.npPaneHeader
+                height: tabs.height
                 Text {
                     x: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !Theme.seamless
+                    visible: right.side >= 96
                     text: Theme.count("track", Backend.queueLen)
                     color: np.cs.fgSurfaceVariant
                     font.pixelSize: Theme.bodySmall
@@ -243,6 +244,7 @@ Item {
                     cs: np.cs
                     kind: "text"
                     text: "Clear queue"
+                    visible: right.side >= 140
                     onClicked: Backend.clearQueue()
                 }
             }
@@ -261,7 +263,7 @@ Item {
             Item {
                 id: paneBox
                 width: parent.width
-                height: parent.height - (np.two ? tabs.height + 8 + right.footerHeight : 0)
+                height: parent.height - (np.two ? tabs.height + 8 : 0)
                 LyricsPane {
                     anchors.fill: parent
                     cs: np.cs

@@ -53,37 +53,23 @@ Item {
         NumberAnimation { duration: 1000; easing.type: Easing.Linear }
     }
 
+    // Each bar blends from dim to bright as the played edge passes it, so the progress moves smoothly instead of
+    // stepping with a hard clip edge on whole pixels.
     Row {
-        id: base
         anchors.fill: parent
         spacing: s.gap
         Repeater {
             model: s.levels
             Rectangle {
+                required property int index
+                required property real modelData
+                readonly property real played: Math.max(0, Math.min(1, s.fraction * s.count - index))
                 width: s.barW
                 height: Math.max(4, s.height * modelData)
                 anchors.verticalCenter: parent.verticalCenter
                 radius: width / 2
-                color: Theme.alpha(s.cs.fgSurface, .22)
-            }
-        }
-    }
-    Item {
-        width: s.width * s.fraction
-        height: s.height
-        clip: true
-        Row {
-            height: s.height
-            spacing: s.gap
-            Repeater {
-                model: s.levels
-                Rectangle {
-                    width: s.barW
-                    height: Math.max(4, s.height * modelData)
-                    anchors.verticalCenter: parent.verticalCenter
-                    radius: width / 2
-                    color: s.cs.fgSurface
-                }
+                antialiasing: true
+                color: Theme.alpha(s.cs.fgSurface, .22 + .78 * played)
             }
         }
     }
