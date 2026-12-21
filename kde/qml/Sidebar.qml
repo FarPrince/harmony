@@ -42,10 +42,17 @@ Item {
             y: 2
             width: parent.width
             height: 52
-            radius: height / 2
-            color: ni.sel ? side.cs.secondaryContainer : "transparent"
+            radius: Theme.seamless ? Theme.md : height / 2
+            // Seamless marks the current tab with a bar at the edge instead of a pill
+            color: ni.sel && !Theme.seamless ? side.cs.secondaryContainer : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.fastEffects } }
             StateLayer { tint: ni.fg; hovered: ma.containsMouse; pressed: ma.pressed }
+            Rectangle {
+                visible: Theme.seamless && ni.sel
+                x: 2; width: 3; height: 24; radius: 1.5
+                anchors.verticalCenter: parent.verticalCenter
+                color: side.cs.fgSurface
+            }
         }
         Icon {
             x: 14

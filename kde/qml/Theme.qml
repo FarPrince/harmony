@@ -49,10 +49,11 @@ QtObject {
     readonly property real xs: 4
     readonly property real sm: 8
     readonly property real md: 12
-    readonly property real lg: 16
-    readonly property real lgPlus: 20
-    readonly property real xl: 28
-    readonly property real xlPlus: 32
+    // Seamless is squarer: its panels and fields use tighter corners than Material's
+    readonly property real lg: seamless ? 10 : 16
+    readonly property real lgPlus: seamless ? 12 : 20
+    readonly property real xl: seamless ? 14 : 28
+    readonly property real xlPlus: seamless ? 16 : 32
     readonly property real xxl: 48
 
     // ── motion: Expressive springs, as durations and an overshooting ease (the spatial ones) ──
