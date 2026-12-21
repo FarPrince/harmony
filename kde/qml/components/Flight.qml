@@ -117,7 +117,8 @@ Item {
         readonly property real k: f.lerp(fromSize, toSize) / toSize
         x: r.x; y: r.y; width: r.width; height: r.height
         radius: height / 2
-        color: f.mix(Theme.alpha(f.fromCs.fgSurface, .10), Theme.alpha(f.toCs.fgSurface, .10))
+        // Seamless draws no pill behind its text (Bubble is transparent there), so the flying copy has none either
+        color: Theme.seamless ? "transparent" : f.mix(Theme.alpha(f.fromCs.fgSurface, .10), Theme.alpha(f.toCs.fgSurface, .10))
         clip: true
         Text {
             anchors.centerIn: parent
