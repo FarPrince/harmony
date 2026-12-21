@@ -117,13 +117,13 @@ impl App {
         self.log_probe(Some(0));
     }
 
-    /// Merges a Last.fm export (the CSV; [path] may be a file:// URL) into the log. It runs on the log's writer thread,
+    /// Merges a Last.fm export (the CSV; [path] is a plain path) into the log. It runs on the log's writer thread,
     /// so a play that ends meanwhile is not lost.
     pub fn import_lastfm(&mut self, path: &str) {
         if self.log_importing {
             return;
         }
-        let csv = Self::expand(path.strip_prefix("file://").unwrap_or(path));
+        let csv = Self::expand(path);
         let log = self.log_path();
         self.log_importing = true;
         self.log_import = None;

@@ -27,6 +27,7 @@ Row {
         max: r.total > 0 ? r.total : 1
         enabled_: r.total > 0
         onMoved: (v) => r.drag = v
+        onCanceled: r.drag = -1
         onReleased: (v) => { Backend.seek(v); r.drag = -1 }
     }
     WavySlider {
