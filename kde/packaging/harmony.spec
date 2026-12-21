@@ -47,6 +47,9 @@ sed -e 's#@INSTALL_DIR@/harmony-kde#%{_bindir}/harmony#' -e 's#^Name=.*#Name=Har
 %{_datadir}/icons/hicolor/scalable/apps/harmony.svg
 
 %changelog
+* Mon Dec 21 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.3-1
+- Seamless: one palette instead of Material colors, a thin slider and switch, flat Settings rows, square buttons, a bare no-lyrics icon, the queue footer in the tab row, the volume in the ⋮ menu, lyrics fading like the queue
+- Fixes: a cancelled waveform drag, a play counted twice across logs, the log re-read when its path changes, extra log files separated by semicolons
 * Sun Dec 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.2-1
 - Seamless polish: shuffle and repeat show their state in the icon, air under the library waveform, the ⋮ menu and its panels in Seamless's style
 * Sun Dec 20 2026 FarPrince <128195764+FarPrince@users.noreply.github.com> - 2.3.1-1
