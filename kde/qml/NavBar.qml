@@ -48,7 +48,7 @@ Item {
                         width: it.sel ? 64 : 0
                         radius: 16
                         opacity: it.sel ? 1 : 0
-                        color: Theme.seamless ? Theme.alpha(nb.cs.fgSurface, .16) : nb.cs.secondaryContainer
+                        color: nb.cs.secondaryContainer
                         Behavior on width { Spring { fast: true } }
                         Behavior on opacity { NumberAnimation { duration: Theme.fastEffects } }
                     }

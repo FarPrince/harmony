@@ -9,8 +9,11 @@ QtObject {
     property QtObject to: null
     property real t: 0
     property bool animate: false
+    /// The Seamless palette: the roles that Material fills with tonal colors become washes of the text color over the
+    /// backdrop, so a component reads the same role in both styles and needs no style check of its own.
+    property bool seamless: false
 
-    readonly property var raw: json === "" ? ({}) : JSON.parse(json)
+    readonly property var raw: json === "" ? ({}) : seamless ? seamlessRoles(JSON.parse(json)) : JSON.parse(json)
     property var old: ({})
     property real k: 1
     property var _shown: ({})
@@ -26,6 +29,27 @@ QtObject {
     function mix(a, b, k) { // a and b may be colors or the scheme's color strings
         const x = Qt.tint(a, "transparent"), y = Qt.tint(b, "transparent")
         return Qt.rgba(x.r + (y.r - x.r) * k, x.g + (y.g - x.g) * k, x.b + (y.b - x.b) * k, x.a + (y.a - x.a) * k)
+    }
+    function wash(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+    function seamlessRoles(m) {
+        if (m.onSurface === undefined) return m
+        const fg = Qt.tint(m.onSurface, "transparent")
+        const o = Object.assign({}, m)
+        o.primary = fg
+        o.secondary = wash(fg, .85)
+        o.tertiary = wash(fg, .7)
+        o.onPrimary = "#ff000000"
+        for (const r of ["primary", "secondary", "tertiary"]) o["on" + r[0].toUpperCase() + r.slice(1) + "Container"] = fg
+        o.primaryContainer = wash(fg, .12)
+        o.secondaryContainer = wash(fg, .16)
+        o.tertiaryContainer = wash(fg, .07)
+        // no filled cards: groups are told apart by a hairline (see the cards) on the bare backdrop
+        o.surfaceContainerLowest = o.surfaceContainerLow = o.surfaceContainer = wash(fg, 0)
+        o.surfaceContainerHigh = Qt.rgba(0, 0, 0, .78) // what floats (menus, panels, dialogs) is a dark pane
+        o.surfaceContainerHighest = wash(fg, .12)
+        o.outline = wash(fg, .5)
+        o.outlineVariant = wash(fg, .3)
+        return o
     }
     property NumberAnimation fade: NumberAnimation { target: s; property: "k"; from: 0; to: 1; duration: 200 }
 

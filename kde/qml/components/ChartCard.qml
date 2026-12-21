@@ -22,7 +22,9 @@ Rectangle {
     signal toggled()
     signal rowClicked(var row, int index)
     signal rowInfo(var row)
-    color: Theme.seamless ? Theme.alpha(cs.fgSurface, .07) : cs.surfaceContainer
+    color: cs.surfaceContainer
+    border.width: Theme.seamless ? 1 : 0
+    border.color: cs.outlineVariant
     radius: Theme.xl
     clip: true
     height: full ? Math.max(minHeight, 60 + rows.length * 60 + 8) : minHeight

@@ -267,6 +267,7 @@ Item {
                 LyricsPane {
                     anchors.fill: parent
                     cs: np.cs
+                    showHeader: !np.two
                     visible: opacity > 0
                     opacity: np.paneTab === "lyrics" ? 1 : 0
                     Behavior on opacity { enabled: np.two; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }

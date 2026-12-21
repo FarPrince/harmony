@@ -10,8 +10,8 @@ Row {
     /// [{key, label}]
     property var options: []
     spacing: 2
-    readonly property color fill: Theme.seamless ? Theme.alpha(cs.fgSurface, .16) : cs.secondaryContainer
-    readonly property color fg: Theme.seamless ? cs.fgSurface : cs.fgSecondaryContainer
+    readonly property color fill: cs.secondaryContainer
+    readonly property color fg: cs.fgSecondaryContainer
     readonly property var parts: String(Theme.get("sort." + pageKey, options.length ? options[0].key + ":asc" : "")).split(":")
     readonly property string key: parts[0]
     readonly property bool asc: parts.length < 2 || parts[1] !== "desc"
@@ -25,9 +25,9 @@ Row {
         id: left
         width: lrow.implicitWidth + 36
         height: 44
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.fill
+        Rectangle { anchors.fill: parent; radius: Theme.seamless ? Theme.md : 22; color: sb.fill
             Rectangle { anchors.right: parent.right; width: 22; height: parent.height; radius: Theme.sm; color: parent.color; visible: !Theme.seamless } }
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.fg; opacity: lma.pressed ? .12 : lma.containsMouse ? .08 : 0 }
+        Rectangle { anchors.fill: parent; radius: Theme.seamless ? Theme.md : 22; color: sb.fg; opacity: lma.pressed ? .12 : lma.containsMouse ? .08 : 0 }
         Row {
             id: lrow
             anchors.centerIn: parent
@@ -52,9 +52,9 @@ Row {
     Item {
         width: 52
         height: 44
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.fill
+        Rectangle { anchors.fill: parent; radius: Theme.seamless ? Theme.md : 22; color: sb.fill
             Rectangle { anchors.left: parent.left; width: 22; height: parent.height; radius: Theme.sm; color: parent.color; visible: !Theme.seamless } }
-        Rectangle { anchors.fill: parent; radius: 22; color: sb.fg; opacity: rma.pressed ? .12 : rma.containsMouse ? .08 : 0 }
+        Rectangle { anchors.fill: parent; radius: Theme.seamless ? Theme.md : 22; color: sb.fg; opacity: rma.pressed ? .12 : rma.containsMouse ? .08 : 0 }
         Icon {
             anchors.centerIn: parent
             icon: Icons.arrowUpward

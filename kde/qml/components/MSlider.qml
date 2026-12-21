@@ -9,22 +9,24 @@ Item {
     property real to: 1
     property real value: 0
     property real stepSize: 0
-    property real track: 12
-    property real handleH: 28
+    // Seamless draws a thin line with a round dot, like its waveform; Material a thick track and a bar
+    property real track: Theme.seamless ? 4 : 12
+    property real handleH: Theme.seamless ? 14 : 28
+    readonly property real gap: Theme.seamless ? 0 : 6
     signal moved(real v)
     implicitHeight: 36
     implicitWidth: 200
     readonly property real f: to > from ? Math.max(0, Math.min(1, (value - from) / (to - from))) : 0
     readonly property real hx: 2 + f * (width - 4)
     Rectangle {
-        x: 0; width: Math.max(0, s.hx - 6); height: s.track; y: (parent.height - height) / 2
-        radius: height / 2; color: Theme.seamless ? s.cs.fgSurface : s.cs.primary; visible: width > 2
+        x: 0; width: Math.max(0, s.hx - s.gap); height: s.track; y: (parent.height - height) / 2
+        radius: height / 2; color: s.cs.primary; visible: width > 2
     }
     Rectangle {
-        x: s.hx + 6; width: Math.max(0, s.width - x); height: s.track; y: (parent.height - height) / 2
-        radius: height / 2; color: Theme.seamless ? Theme.alpha(s.cs.fgSurface, .2) : s.cs.secondaryContainer; visible: width > 2
+        x: s.hx + s.gap; width: Math.max(0, s.width - x); height: s.track; y: (parent.height - height) / 2
+        radius: height / 2; color: s.cs.secondaryContainer; visible: width > 2
     }
-    Rectangle { x: s.hx - 2; width: 4; height: s.handleH; y: (parent.height - height) / 2; radius: 2; color: Theme.seamless ? s.cs.fgSurface : s.cs.primary }
+    Rectangle { x: s.hx - width / 2; width: Theme.seamless ? s.handleH : 4; height: s.handleH; y: (parent.height - height) / 2; radius: width / 2; color: s.cs.primary }
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor

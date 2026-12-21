@@ -113,7 +113,9 @@ Column {
         property string title: ""
         property string desc: ""
         default property alias content: body.data
-        color: Theme.seamless ? Theme.alpha(cs.fgSurface, .07) : cs.surfaceContainer
+        color: cs.surfaceContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: cs.outlineVariant
         radius: Theme.xl
         height: inner.implicitHeight + 16 + 18
         Column {
@@ -254,7 +256,9 @@ Column {
         property bool changeIsCount: false
         property string note: ""
         property string hint: ""
-        color: Theme.seamless ? Theme.alpha(cs.fgSurface, .07) : cs.surfaceContainer
+        color: cs.surfaceContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: cs.outlineVariant
         radius: Theme.xl
         height: fc.implicitHeight + 28
         MouseArea { id: fh; anchors.fill: parent; hoverEnabled: ft.hint !== ""; acceptedButtons: Qt.NoButton }
@@ -405,7 +409,9 @@ Column {
         id: overview
         width: v.width
         height: ov.height + 48
-        color: v.cs.primaryContainer
+        color: Theme.seamless ? "transparent" : v.cs.primaryContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: v.cs.outlineVariant
         radius: Theme.xl
         readonly property color on: v.cs.fgPrimaryContainer
         Column {

@@ -14,8 +14,9 @@ QtObject {
         // Seamless uses the cover's own dark scheme everywhere, so going into Now playing changes nothing but the page
         json: !theme.backend ? "" : theme.seamless && theme.backend.hasTrack && theme.backend.npScheme !== "" ? theme.backend.npScheme : theme.backend.scheme
         animate: true
+        seamless: theme.seamless
     }
-    readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : "" }
+    readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : ""; seamless: theme.seamless }
     /// The play bar belongs to both worlds: its colors blend from the library theme to the Now playing one.
     readonly property Scheme bar: Scheme { from: theme.lib; to: theme.np; t: theme.npProgress }
     /// 0 = library, 1 = Now playing; set by the window while it animates between the two.
@@ -48,10 +49,11 @@ QtObject {
     readonly property real xs: 4
     readonly property real sm: 8
     readonly property real md: 12
-    readonly property real lg: 16
-    readonly property real lgPlus: 20
-    readonly property real xl: 28
-    readonly property real xlPlus: 32
+    // Seamless is squarer: its panels and fields use tighter corners than Material's
+    readonly property real lg: seamless ? 10 : 16
+    readonly property real lgPlus: seamless ? 12 : 20
+    readonly property real xl: seamless ? 14 : 28
+    readonly property real xlPlus: seamless ? 16 : 32
     readonly property real xxl: 48
 
     // ── motion: Expressive springs, as durations and an overshooting ease (the spatial ones) ──

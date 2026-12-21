@@ -314,7 +314,7 @@ impl App {
         app.lb_load_cached_stats();
         app.retry_scrobbles(); // anything queued while offline
         app.lb_load_cached_history();
-        app.log_probe(Some(5 * 60)); // then the lists refresh, from the log or ListenBrainz
+        app.log_probe(Some((5 * 60, false))); // then the lists refresh, from the log or ListenBrainz
         app.index_lyrics();
         if !app.lib.folders.is_empty() && app.lib.cfg_bool("refreshOnStart", true) {
             app.scan(false);
@@ -367,6 +367,10 @@ impl App {
                 }
             }),
         );
+        // another log file, or the log switched on or off, can change where the history lists come from
+        if matches!(k, "scrobblelog.path" | "scrobblelog.history") {
+            self.log_probe(Some((0, false)));
+        }
     }
 
     pub fn save_queue(&mut self) {

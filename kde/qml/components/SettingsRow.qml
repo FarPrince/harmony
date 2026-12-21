@@ -22,7 +22,14 @@ Item {
         topRightRadius: topLeftRadius
         bottomLeftRadius: r.last ? Theme.xl : Theme.xs + 1
         bottomRightRadius: bottomLeftRadius
-        color: Theme.seamless ? Theme.alpha(r.cs.fgSurface, .07) : r.cs.surfaceContainer
+        color: r.cs.surfaceContainer
+    }
+    // Seamless draws a row as flat text with a divider under it, not as a card of its own
+    Rectangle {
+        visible: Theme.seamless && !r.last
+        anchors.bottom: parent.bottom
+        x: 16; width: parent.width - 32; height: 1
+        color: r.cs.outlineVariant
     }
     Rectangle {
         anchors.fill: parent

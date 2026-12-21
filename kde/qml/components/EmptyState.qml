@@ -19,8 +19,9 @@ Item {
         Rectangle {
             width: 96; height: 96; radius: 32
             anchors.horizontalCenter: parent.horizontalCenter
-            color: e.cs.secondaryContainer
-            Icon { anchors.centerIn: parent; icon: e.icon; size: 44; color: e.cs.fgSecondaryContainer }
+            // Seamless has no tonal tiles: the icon stands bare on the backdrop
+            color: Theme.seamless ? "transparent" : e.cs.secondaryContainer
+            Icon { anchors.centerIn: parent; icon: e.icon; size: Theme.seamless ? 64 : 44; color: Theme.seamless ? e.cs.fgSurfaceVariant : e.cs.fgSecondaryContainer }
         }
         Text {
             width: parent.width

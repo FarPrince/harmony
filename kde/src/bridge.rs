@@ -231,7 +231,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fmFinish"]
         fn fm_finish(self: Pin<&mut Backend>);
-        /// logReadPaths sets the files besides the log that Recently played and Most played read (comma separated).
+        /// logReadPaths sets the files besides the log that Recently played and Most played read (separated by semicolons).
         #[qinvokable]
         #[cxx_name = "setLogReadPaths"]
         fn set_log_read_paths(self: Pin<&mut Backend>, paths: &QString);

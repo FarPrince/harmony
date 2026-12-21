@@ -13,6 +13,7 @@ Item {
     property string wave: Backend.curWave
     signal moved(real v)
     signal released(real v)
+    signal canceled()
     implicitHeight: 30
 
     readonly property real barW: 3
@@ -81,6 +82,6 @@ Item {
         onPressed: (m) => { s.dragging = true; s.dragFraction = at(m.x); s.moved(s.dragFraction * s.max) }
         onPositionChanged: (m) => { if (pressed) { s.dragFraction = at(m.x); s.moved(s.dragFraction * s.max) } }
         onReleased: (m) => { const v = at(m.x) * s.max; s.dragging = false; s.released(v) }
-        onCanceled: s.dragging = false
+        onCanceled: { s.dragging = false; s.canceled() }
     }
 }

@@ -28,8 +28,10 @@ TextField {
     onAccepted: { commit(); focus = false }
     onActiveFocusChanged: if (!activeFocus) commit()
     background: Item {
-        Rectangle { anchors.fill: parent; topLeftRadius: Theme.xs; topRightRadius: Theme.xs; color: f.cs.surfaceContainerHighest }
+        Rectangle { anchors.fill: parent; topLeftRadius: Theme.seamless ? Theme.md : Theme.xs; topRightRadius: topLeftRadius
+                    bottomLeftRadius: Theme.seamless ? Theme.md : 0; bottomRightRadius: bottomLeftRadius; color: f.cs.surfaceContainerHighest }
         Rectangle {
+            visible: !Theme.seamless
             anchors.bottom: parent.bottom
             width: parent.width
             height: f.activeFocus ? 2 : 1
