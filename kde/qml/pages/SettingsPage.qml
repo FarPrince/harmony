@@ -357,7 +357,7 @@ Flickable {
                     color: page.cs.fgSurfaceVariant
                     font.pixelSize: Theme.body
                 }
-                Rectangle { visible: !!lbs.st.connected; width: parent.width; height: 1; color: Theme.alpha(page.cs.outlineVariant, .6) }
+                Rectangle { visible: !!lbs.st.connected && !Theme.seamless; width: parent.width; height: 1; color: Theme.alpha(page.cs.outlineVariant, .6) }
                 // the account's totals, as on its ListenBrainz profile
                 Item {
                     visible: !!lbs.st.connected
