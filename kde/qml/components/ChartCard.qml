@@ -23,6 +23,8 @@ Rectangle {
     signal rowClicked(var row, int index)
     signal rowInfo(var row)
     color: cs.surfaceContainer
+    border.width: Theme.seamless ? 1 : 0
+    border.color: cs.outlineVariant
     radius: Theme.xl
     clip: true
     height: full ? Math.max(minHeight, 60 + rows.length * 60 + 8) : minHeight

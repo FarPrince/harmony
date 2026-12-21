@@ -23,6 +23,8 @@ Item {
         bottomLeftRadius: r.last ? Theme.xl : Theme.xs + 1
         bottomRightRadius: bottomLeftRadius
         color: r.cs.surfaceContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: r.cs.outlineVariant
     }
     Rectangle {
         anchors.fill: parent

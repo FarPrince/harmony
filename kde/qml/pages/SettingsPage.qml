@@ -30,6 +30,8 @@ Flickable {
         property bool last: false
         width: parent ? parent.width : 400
         color: page.cs.surfaceContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: page.cs.outlineVariant
         topLeftRadius: first ? Theme.xl : Theme.xs + 1
         topRightRadius: topLeftRadius
         bottomLeftRadius: last ? Theme.xl : Theme.xs + 1

@@ -14,6 +14,8 @@ Rectangle {
     readonly property var change: graph.previousTotal ? Math.round((graph.total - graph.previousTotal) * 100 / graph.previousTotal) : null
     readonly property bool withYear: bars.length > 1 && date(bars[0].from).getFullYear() !== date(bars[bars.length - 1].from).getFullYear()
     color: cs.surfaceContainer
+    border.width: Theme.seamless ? 1 : 0
+    border.color: cs.outlineVariant
     radius: Theme.xl
 
     readonly property var days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]

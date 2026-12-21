@@ -114,6 +114,8 @@ Column {
         property string desc: ""
         default property alias content: body.data
         color: cs.surfaceContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: cs.outlineVariant
         radius: Theme.xl
         height: inner.implicitHeight + 16 + 18
         Column {
@@ -255,6 +257,8 @@ Column {
         property string note: ""
         property string hint: ""
         color: cs.surfaceContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: cs.outlineVariant
         radius: Theme.xl
         height: fc.implicitHeight + 28
         MouseArea { id: fh; anchors.fill: parent; hoverEnabled: ft.hint !== ""; acceptedButtons: Qt.NoButton }

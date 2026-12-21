@@ -14,6 +14,8 @@ Rectangle {
     readonly property int lo: list.reduce((m, t) => Math.min(m, t.count), hi)
     readonly property var colors: [cs.primary, cs.secondary, cs.tertiary]
     color: cs.surfaceContainer
+    border.width: Theme.seamless ? 1 : 0
+    border.color: cs.outlineVariant
     radius: Theme.xl
     clip: true
 

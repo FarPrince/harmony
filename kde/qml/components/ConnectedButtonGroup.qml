@@ -67,8 +67,8 @@ Row {
             readonly property bool last: index === g.shown.length - 1
             property real t: on ? 1 : 0
             Behavior on t { NumberAnimation { duration: Theme.fastSpatial; easing.type: Easing.OutBack; easing.overshoot: Theme.fastOvershoot } }
-            readonly property real outer: g.h / 2
-            readonly property real inner: Math.max(0, Math.min(outer, Theme.sm + (outer - Theme.sm) * t))
+            readonly property real outer: Theme.seamless ? Theme.md : g.h / 2
+            readonly property real inner: Theme.seamless ? Theme.xs : Math.max(0, Math.min(outer, Theme.sm + (outer - Theme.sm) * t))
             readonly property real c: Math.max(0, Math.min(1, t))
             readonly property color fg: Theme.seamless ? g.cs.fgSurface : Theme.mix(g.cs.fgSecondaryContainer, g.cs.fgPrimary, c)
             /// Seamless: the selected segment is a soft white wash, the others are nothing

@@ -21,9 +21,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: area.pressed ? 14 : height / 2
+        radius: Theme.seamless ? (area.pressed ? 6 : Theme.md) : area.pressed ? 14 : height / 2
         color: b.bgColor
-        border.width: b.kind === "outlined" ? 1 : 0
+        border.width: b.kind === "outlined" || Theme.seamless && b.kind !== "text" ? 1 : 0
         border.color: b.cs.outlineVariant
         Behavior on radius { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         StateLayer { tint: b.fg; hovered: area.containsMouse && b.enabled_; pressed: area.pressed }

@@ -43,7 +43,8 @@ QtObject {
         o.primaryContainer = wash(fg, .12)
         o.secondaryContainer = wash(fg, .16)
         o.tertiaryContainer = wash(fg, .07)
-        o.surfaceContainerLowest = o.surfaceContainerLow = o.surfaceContainer = wash(fg, .07)
+        // no filled cards: groups are told apart by a hairline (see the cards) on the bare backdrop
+        o.surfaceContainerLowest = o.surfaceContainerLow = o.surfaceContainer = wash(fg, 0)
         o.surfaceContainerHigh = Qt.rgba(0, 0, 0, .78) // what floats (menus, panels, dialogs) is a dark pane
         o.surfaceContainerHighest = wash(fg, .12)
         o.outline = wash(fg, .5)
