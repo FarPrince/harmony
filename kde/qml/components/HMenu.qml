@@ -37,8 +37,9 @@ Menu {
         color: Theme.seamless ? Qt.rgba(0, 0, 0, .9) : m.cs.surfaceContainerHigh
         border.width: 1
         border.color: Theme.seamless ? Theme.alpha(m.cs.fgSurface, .12) : Theme.alpha(m.cs.outlineVariant, 0.35)
-        // the item the pointer last rested on stays highlighted after it leaves the menu; clear it, so no row looks focused
-        HoverHandler { onHoveredChanged: if (!hovered) m.currentIndex = -1 }
+        // Qt keeps window shortcuts from firing while a popup that closes on Escape is open, so the window's M does not
+        // reach the player from here; one inside the popup does
+        Shortcut { sequence: "M"; enabled: m.visible; onActivated: Backend.toggleMute() }
     }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastEffects } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 90 } }
@@ -52,6 +53,9 @@ Menu {
             height: modelData === null ? 9 : modelData.slider ? 56 : 48
             text: modelData ? modelData.label : ""
             onTriggered: if (modelData) m.picked(modelData.action)
+            // Menu keeps the last hovered row current after the pointer leaves it; clear it, so no row looks focused.
+            // Per row: a hover handler behind the rows never sees a pointer that went straight from a row to outside.
+            onHoveredChanged: if (!hovered && m.itemAt(m.currentIndex) === it) m.currentIndex = -1
             contentItem: Item {
                 Rectangle {
                     visible: it.modelData === null
