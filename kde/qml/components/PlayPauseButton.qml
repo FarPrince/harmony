@@ -22,10 +22,13 @@ Item {
         anchors.centerIn: parent
         width: b.size
         height: b.size
-        scale: 1 - 0.05 * b.press
-        radius: Math.max(4, Math.min(b.size / 2, (b.size / 2 + (b.size * 0.3 - b.size / 2) * b.t) * (1 - 0.35 * b.press)))
+        // Seamless presses like its other buttons: a circle that turns into a rounded square, with a pressed layer
+        scale: Theme.seamless ? 1 : 1 - 0.05 * b.press
+        radius: Theme.seamless ? (area.pressed ? 12 : b.size / 2)
+                               : Math.max(4, Math.min(b.size / 2, (b.size / 2 + (b.size * 0.3 - b.size / 2) * b.t) * (1 - 0.35 * b.press)))
+        Behavior on radius { enabled: Theme.seamless; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         color: b.enabled_ ? (Theme.seamless ? "transparent" : b.cs.primary) : Theme.alpha(b.cs.fgSurface, 0.12)
-        StateLayer { tint: b.cs.fgPrimary; hovered: area.containsMouse && b.enabled_; pressed: false }
+        StateLayer { tint: Theme.seamless ? "white" : b.cs.fgPrimary; hovered: area.containsMouse && b.enabled_; pressed: Theme.seamless && area.pressed }
         Icon {
             anchors.centerIn: parent
             icon: b.playing ? Icons.pause : Icons.playArrow
