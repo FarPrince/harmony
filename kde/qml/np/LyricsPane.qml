@@ -8,6 +8,8 @@ import Harmony
 Item {
     id: pane
     property QtObject cs: Theme.np
+    /// False beside the queue (two panes): the fade then is the queue's, with no header band to clear
+    property bool showHeader: true
     readonly property real small: Theme.get("np.lyricsSmall", 28)
     // a narrow pane lays the lines out smaller, so the current one still has a few words per line
     readonly property real big: Math.max(small, Math.min(Theme.get("np.lyricsBig", 64), Math.floor(width / 36) * 4))
@@ -41,7 +43,7 @@ Item {
         // the edges fade out between the same lines as the queue's: clear over its header's height, then over 22% of
         // the pane's height
         layer.enabled: visible
-        layer.effect: EdgeFade { edge: pane.height * .22; band: Theme.npPaneHeader }
+        layer.effect: EdgeFade { edge: pane.height * (pane.showHeader ? .22 : .1); band: pane.showHeader ? Theme.npPaneHeader : 0 }
         contentWidth: width
         contentHeight: col.height
         boundsBehavior: Flickable.StopAtBounds
@@ -55,7 +57,7 @@ Item {
             id: col
             width: flick.width
             // unsynced lyrics start below the clear band at the top (see EdgeFade)
-            topPadding: pane.synced ? pane.anchorY - 8 : Theme.npPaneHeader + 8
+            topPadding: pane.synced ? pane.anchorY - 8 : (pane.showHeader ? Theme.npPaneHeader : 0) + 8
             bottomPadding: pane.synced ? pane.height - pane.anchorY : 8
             Repeater {
                 id: lines
