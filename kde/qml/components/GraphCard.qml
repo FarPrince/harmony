@@ -13,7 +13,7 @@ Rectangle {
     readonly property int peak: bars.reduce((m, b) => Math.max(m, b.count), 0)
     readonly property var change: graph.previousTotal ? Math.round((graph.total - graph.previousTotal) * 100 / graph.previousTotal) : null
     readonly property bool withYear: bars.length > 1 && date(bars[0].from).getFullYear() !== date(bars[bars.length - 1].from).getFullYear()
-    color: Theme.seamless ? Theme.alpha(cs.fgSurface, .07) : cs.surfaceContainer
+    color: cs.surfaceContainer
     radius: Theme.xl
 
     readonly property var days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]

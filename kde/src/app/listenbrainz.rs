@@ -358,10 +358,14 @@ impl App {
     /// Reloads the history when it is older than [max_age] seconds; [recent_only] checks and reloads just the recent
     /// list (Recently played asks with 30 s as it opens, so "3 min ago" stays true; Most played with 5 minutes).
     pub fn lb_refresh_history_if_stale(&mut self, max_age: i64, recent_only: bool) {
+        // the log files are looked at first, because they decide the source; the lists refresh once that is known
+        self.log_probe(Some((max_age, recent_only)));
+    }
+
+    /// The staleness check behind [lb_refresh_history_if_stale], once the log probe has settled the source.
+    pub(super) fn lb_reload_history_if_stale(&mut self, max_age: i64, recent_only: bool) {
         let at = if recent_only { self.lb_history_at } else { self.lb_top_at };
-        // a switch of source in Settings counts as stale; the log files are looked at again meanwhile (the lists
-        // refresh once that is known)
-        self.log_probe(None);
+        // a switch of source in Settings counts as stale
         let at = at.filter(|_| self.lb_history_local == self.log_history_active());
         if at.is_some_and(|at| now_ms() - at < max_age * 1000) {
             return;

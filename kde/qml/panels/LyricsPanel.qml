@@ -32,8 +32,8 @@ PanelPopup {
             anchors.verticalCenter: parent.verticalCenter
             width: 48; height: 48
             radius: Theme.lgPlus
-            color: Theme.seamless ? Theme.alpha(lp.cs.fgSurface, .12) : lp.cs.primaryContainer
-            Icon { anchors.centerIn: parent; icon: tile.icon; color: Theme.seamless ? lp.cs.fgSurface : lp.cs.fgPrimaryContainer }
+            color: lp.cs.primaryContainer
+            Icon { anchors.centerIn: parent; icon: tile.icon; color: lp.cs.fgPrimaryContainer }
         }
         Column {
             x: 84

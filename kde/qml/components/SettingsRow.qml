@@ -22,7 +22,7 @@ Item {
         topRightRadius: topLeftRadius
         bottomLeftRadius: r.last ? Theme.xl : Theme.xs + 1
         bottomRightRadius: bottomLeftRadius
-        color: Theme.seamless ? Theme.alpha(r.cs.fgSurface, .07) : r.cs.surfaceContainer
+        color: r.cs.surfaceContainer
     }
     Rectangle {
         anchors.fill: parent

@@ -18,13 +18,13 @@ Item {
     readonly property real hx: 2 + f * (width - 4)
     Rectangle {
         x: 0; width: Math.max(0, s.hx - 6); height: s.track; y: (parent.height - height) / 2
-        radius: height / 2; color: Theme.seamless ? s.cs.fgSurface : s.cs.primary; visible: width > 2
+        radius: height / 2; color: s.cs.primary; visible: width > 2
     }
     Rectangle {
         x: s.hx + 6; width: Math.max(0, s.width - x); height: s.track; y: (parent.height - height) / 2
-        radius: height / 2; color: Theme.seamless ? Theme.alpha(s.cs.fgSurface, .2) : s.cs.secondaryContainer; visible: width > 2
+        radius: height / 2; color: s.cs.secondaryContainer; visible: width > 2
     }
-    Rectangle { x: s.hx - 2; width: 4; height: s.handleH; y: (parent.height - height) / 2; radius: 2; color: Theme.seamless ? s.cs.fgSurface : s.cs.primary }
+    Rectangle { x: s.hx - 2; width: 4; height: s.handleH; y: (parent.height - height) / 2; radius: 2; color: s.cs.primary }
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor

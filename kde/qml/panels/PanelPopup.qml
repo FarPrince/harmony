@@ -40,7 +40,7 @@ Popup {
         Rectangle {
             anchors.fill: parent
             radius: Theme.xl
-            color: Theme.seamless ? Qt.rgba(0, 0, 0, .78) : p.cs.surfaceContainerHigh
+            color: p.cs.surfaceContainerHigh
             border.width: 1
             border.color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, .12) : Theme.alpha(p.cs.outlineVariant, .35)
         }

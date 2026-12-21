@@ -10,8 +10,8 @@ Row {
     /// [{key, label}]
     property var options: []
     spacing: 2
-    readonly property color fill: Theme.seamless ? Theme.alpha(cs.fgSurface, .16) : cs.secondaryContainer
-    readonly property color fg: Theme.seamless ? cs.fgSurface : cs.fgSecondaryContainer
+    readonly property color fill: cs.secondaryContainer
+    readonly property color fg: cs.fgSecondaryContainer
     readonly property var parts: String(Theme.get("sort." + pageKey, options.length ? options[0].key + ":asc" : "")).split(":")
     readonly property string key: parts[0]
     readonly property bool asc: parts.length < 2 || parts[1] !== "desc"

@@ -13,7 +13,7 @@ Rectangle {
     readonly property int hi: list.reduce((m, t) => Math.max(m, t.count), 0)
     readonly property int lo: list.reduce((m, t) => Math.min(m, t.count), hi)
     readonly property var colors: [cs.primary, cs.secondary, cs.tertiary]
-    color: Theme.seamless ? Theme.alpha(cs.fgSurface, .07) : cs.surfaceContainer
+    color: cs.surfaceContainer
     radius: Theme.xl
     clip: true
 

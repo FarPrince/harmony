@@ -46,7 +46,7 @@ Popup {
         Rectangle {
             anchors.fill: parent
             radius: Theme.xl
-            color: Theme.seamless ? Qt.rgba(0, 0, 0, .78) : p.cs.surfaceContainerHigh
+            color: p.cs.surfaceContainerHigh
             border.width: 1
             border.color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, .12) : Theme.alpha(p.cs.outlineVariant, .35)
         }
@@ -78,7 +78,7 @@ Popup {
             Item {
                 width: parent.width
                 height: 48
-                Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.graphicEq; color: Theme.seamless ? p.cs.fgSurface : p.cs.primary }
+                Icon { anchors.verticalCenter: parent.verticalCenter; icon: Icons.graphicEq; color: p.cs.primary }
                 Text {
                     x: 36
                     anchors.verticalCenter: parent.verticalCenter
@@ -102,8 +102,8 @@ Popup {
                     Rectangle {
                         x: 2
                         width: 36; height: 36; radius: Theme.md
-                        color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, .12) : p.cs.primaryContainer
-                        Icon { anchors.centerIn: parent; icon: Icons[stage.modelData.icon] || ""; size: 20; color: Theme.seamless ? p.cs.fgSurface : p.cs.fgPrimaryContainer }
+                        color: p.cs.primaryContainer
+                        Icon { anchors.centerIn: parent; icon: Icons[stage.modelData.icon] || ""; size: 20; color: p.cs.fgPrimaryContainer }
                     }
                     Rectangle {
                         visible: !stage.last
@@ -154,7 +154,7 @@ Popup {
                         width: (col.width - 12) / 2
                         height: badge.height + 28
                         radius: first ? Theme.xl : Theme.lgPlus
-                        color: Theme.seamless ? Theme.alpha(p.cs.fgSurface, first ? .12 : .07) : first ? p.cs.primaryContainer : p.cs.tertiaryContainer
+                        color: first ? p.cs.primaryContainer : p.cs.tertiaryContainer
                         Column {
                             id: badge
                             x: 18
@@ -168,7 +168,7 @@ Popup {
                             }
                             Text {
                                 text: modelData[1]
-                                color: Theme.seamless ? p.cs.fgSurface : first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer
+                                color: first ? p.cs.fgPrimaryContainer : p.cs.fgTertiaryContainer
                                 font.pixelSize: Theme.headlineSmall
                             }
                         }

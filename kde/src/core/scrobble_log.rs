@@ -143,8 +143,23 @@ impl Reader {
     /// Every play of [paths], newest first, with the same play found in two files (a log that was copied, an import
     /// that overlaps) counted once. A file that is missing or unreadable adds nothing.
     pub fn read(&mut self, paths: &[PathBuf]) -> Vec<Play> {
+        self.load(paths);
+        let mut all: Vec<Play> = paths.iter().filter_map(|p| self.0.get(p)).flat_map(|(_, plays)| plays.iter().cloned()).collect();
+        all.sort_by_key(|p| std::cmp::Reverse(p.time_ms));
+        let mut seen = std::collections::HashSet::new();
+        all.retain(|p| seen.insert((p.time_ms.div_euclid(1000), p.artist.to_lowercase(), p.track.to_lowercase())));
+        all
+    }
+
+    /// Whether any of [paths] holds a play that parses (a file of cut-off lines does not count).
+    pub fn has_plays(&mut self, paths: &[PathBuf]) -> bool {
+        self.load(paths);
+        paths.iter().any(|p| self.0.get(p).is_some_and(|(_, plays)| !plays.is_empty()))
+    }
+
+    /// Parses the files that are new or changed since the last call.
+    fn load(&mut self, paths: &[PathBuf]) {
         self.0.retain(|p, _| paths.contains(p));
-        let mut all: Vec<Play> = Vec::new();
         for p in paths {
             let Ok(meta) = std::fs::metadata(p) else {
                 self.0.remove(p);
@@ -155,12 +170,7 @@ impl Reader {
                 let Ok(bytes) = std::fs::read(p) else { continue };
                 self.0.insert(p.clone(), (stamp, parse(&String::from_utf8_lossy(&bytes))));
             }
-            all.extend(self.0[p].1.iter().cloned());
         }
-        all.sort_by_key(|p| std::cmp::Reverse(p.time_ms));
-        let mut seen = std::collections::HashSet::new();
-        all.retain(|p| seen.insert((p.time_ms.div_euclid(1000), p.artist.to_lowercase(), p.track.to_lowercase())));
-        all
     }
 }
 

@@ -29,7 +29,7 @@ Flickable {
         property bool first: false
         property bool last: false
         width: parent ? parent.width : 400
-        color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .07) : page.cs.surfaceContainer
+        color: page.cs.surfaceContainer
         topLeftRadius: first ? Theme.xl : Theme.xs + 1
         topRightRadius: topLeftRadius
         bottomLeftRadius: last ? Theme.xl : Theme.xs + 1
@@ -56,7 +56,7 @@ Flickable {
         font.pixelSize: Theme.body
         selectByMouse: true
         leftPadding: 14
-        background: Rectangle { radius: Theme.lg; color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .1) : page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
+        background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: parent.activeFocus ? 2 : 0; border.color: page.cs.primary }
     }
 
     // a library or lyrics folder: its icon, the path, a remove button
@@ -299,7 +299,7 @@ Flickable {
                     leftPadding: 14
                     onTextEdited: parent.edited()
                     onAccepted: parent.accepted()
-                    background: Rectangle { radius: Theme.lg; color: Theme.seamless ? Theme.alpha(page.cs.fgSurface, .1) : page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
+                    background: Rectangle { radius: Theme.lg; color: page.cs.surfaceContainerHighest; border.width: tf.activeFocus ? 2 : 0; border.color: page.cs.primary }
                 }
             }
             Column {
@@ -501,7 +501,7 @@ Flickable {
                     stored: fms.st.logPath || ""
                     onEditingFinished: if (text !== (fms.st.logPath || "")) Theme.set("scrobblelog.path", text.trim())
                 }
-                Text { width: parent.width; text: "Also read these files (separate with commas), for example another device's log synced by Syncthing"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Text { width: parent.width; text: "Also read these files (separate with semicolons), for example another device's log synced by Syncthing"; color: page.cs.fgSurfaceVariant; font.pixelSize: 12; wrapMode: Text.Wrap }
                 Input {
                     placeholderText: "~/Music/scrobbles_android.jsonl"
                     stored: fms.st.logReadPaths || ""

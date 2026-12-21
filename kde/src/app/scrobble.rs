@@ -86,35 +86,38 @@ impl App {
     pub fn log_history_active(&self) -> bool {
         self.lib.cfg_bool("scrobblelog.history", true) && self.log_has_plays
     }
-    /// Looks on a thread of its own whether any of the log files has content, and then, with [refresh] (the age in
-    /// seconds a list may have), reloads the history lists from whichever source that leaves.
-    pub(super) fn log_probe(&mut self, refresh: Option<i64>) {
+    /// Looks on a thread of its own whether any of the log files has plays, and then, with [refresh] (the age in
+    /// seconds a list may have, and whether only the recent list is wanted), reloads the history lists from whichever
+    /// source that leaves.
+    pub(super) fn log_probe(&mut self, refresh: Option<(i64, bool)>) {
         if self.log_probing {
             return;
         }
         self.log_probing = true;
         let paths = self.log_read_paths();
         let p = self.post.clone();
+        let reader = self.log_reader.clone();
         std::thread::spawn(move || {
-            let has = paths.iter().any(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0));
+            // the parse is kept by the reader, so the load that follows does not read the files again
+            let has = reader.lock().is_ok_and(|mut r| r.has_plays(&paths));
             p(Box::new(move |a: &mut App| {
                 a.log_probing = false;
                 if a.log_has_plays != has {
                     a.log_has_plays = has;
                     a.lb_changed();
                 }
-                if let Some(max_age) = refresh {
-                    a.lb_refresh_history_if_stale(max_age, false);
+                if let Some((max_age, recent_only)) = refresh {
+                    a.lb_reload_history_if_stale(max_age, recent_only);
                 }
             }));
         });
     }
     /// Settings' list of extra files to read, as one line.
     pub fn set_log_read_paths(&mut self, text: &str) {
-        let v: Vec<String> = text.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+        let v: Vec<String> = text.split(';').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
         self.cfg_set("scrobblelog.readPaths", json!(v));
         self.lb_changed();
-        self.log_probe(Some(0));
+        self.log_probe(Some((0, false)));
     }
 
     /// Merges a Last.fm export (the CSV; [path] is a plain path) into the log. It runs on the log's writer thread,
@@ -138,7 +141,7 @@ impl App {
                     Err(e) => e,
                 });
                 a.lb_changed();
-                a.log_probe(Some(0));
+                a.log_probe(Some((0, false)));
             }));
         });
     }
@@ -177,7 +180,7 @@ impl App {
             "error": self.fm_error,
             "logPath": self.lib.cfg_str("scrobblelog.path", ""),
             "logDefault": self.default_log_path().to_string_lossy(),
-            "logReadPaths": self.lib.cfg_strings("scrobblelog.readPaths").join(", "),
+            "logReadPaths": self.lib.cfg_strings("scrobblelog.readPaths").join("; "),
             "logImporting": self.log_importing,
             "logImport": self.log_import,
             "logPending": self.log_status.pending,

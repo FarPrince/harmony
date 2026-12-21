@@ -14,8 +14,9 @@ QtObject {
         // Seamless uses the cover's own dark scheme everywhere, so going into Now playing changes nothing but the page
         json: !theme.backend ? "" : theme.seamless && theme.backend.hasTrack && theme.backend.npScheme !== "" ? theme.backend.npScheme : theme.backend.scheme
         animate: true
+        seamless: theme.seamless
     }
-    readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : "" }
+    readonly property Scheme np: Scheme { json: theme.backend ? theme.backend.npScheme : ""; seamless: theme.seamless }
     /// The play bar belongs to both worlds: its colors blend from the library theme to the Now playing one.
     readonly property Scheme bar: Scheme { from: theme.lib; to: theme.np; t: theme.npProgress }
     /// 0 = library, 1 = Now playing; set by the window while it animates between the two.

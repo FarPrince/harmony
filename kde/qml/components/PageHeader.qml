@@ -35,7 +35,7 @@ Item {
                 Rectangle {
                     visible: h.badge !== ""
                     radius: height / 2
-                    color: Theme.seamless ? Theme.alpha(h.cs.fgSurface, .16) : h.cs.secondaryContainer
+                    color: h.cs.secondaryContainer
                     width: badgeText.implicitWidth + 24
                     height: badgeText.implicitHeight + 8
                     Text {
