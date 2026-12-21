@@ -409,7 +409,9 @@ Column {
         id: overview
         width: v.width
         height: ov.height + 48
-        color: v.cs.primaryContainer
+        color: Theme.seamless ? "transparent" : v.cs.primaryContainer
+        border.width: Theme.seamless ? 1 : 0
+        border.color: v.cs.outlineVariant
         radius: Theme.xl
         readonly property color on: v.cs.fgPrimaryContainer
         Column {

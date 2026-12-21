@@ -30,12 +30,16 @@ Flickable {
         property bool last: false
         width: parent ? parent.width : 400
         color: page.cs.surfaceContainer
-        border.width: Theme.seamless ? 1 : 0
-        border.color: page.cs.outlineVariant
         topLeftRadius: first ? Theme.xl : Theme.xs + 1
         topRightRadius: topLeftRadius
         bottomLeftRadius: last ? Theme.xl : Theme.xs + 1
         bottomRightRadius: bottomLeftRadius
+        Rectangle { // Seamless: a divider under the row, as in SettingsRow
+            visible: Theme.seamless && !parent.last
+            anchors.bottom: parent.bottom
+            x: 16; width: parent.width - 32; height: 1
+            color: page.cs.outlineVariant
+        }
     }
     component Toggle: SettingsRow {
         id: tg

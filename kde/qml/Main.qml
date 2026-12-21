@@ -223,7 +223,7 @@ ApplicationWindow {
                     Timer { id: searchDelay; interval: 120; onTriggered: Nav.search(search.text) }
                     Keys.onEscapePressed: { focus = false; library.forceActiveFocus() }
                     background: Rectangle {
-                        radius: height / 2
+                        radius: Theme.seamless ? Theme.md : height / 2
                         color: Theme.lib.surfaceContainerHigh
                         border.width: search.activeFocus ? 2 : 0
                         border.color: Theme.lib.primary
