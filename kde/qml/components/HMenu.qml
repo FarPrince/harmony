@@ -28,13 +28,13 @@ Menu {
         const p = item.mapToItem(null, 0, item.height)
         const win = item.Window.window
         const below = !win || p.y + m.implicitHeight < win.height - 8
-        m.popup(item, item.width - m.implicitWidth, below ? item.height : -m.implicitHeight)
+        m.popup(item, item.width - m.implicitWidth, below ? item.height + 4 : -m.implicitHeight - 4)
     }
 
     background: Rectangle {
         implicitWidth: m.implicitWidth
         radius: Theme.lgPlus
-        color: Theme.seamless ? Qt.rgba(0, 0, 0, .78) : m.cs.surfaceContainerHigh
+        color: Theme.seamless ? Qt.rgba(0, 0, 0, .9) : m.cs.surfaceContainerHigh
         border.width: 1
         border.color: Theme.seamless ? Theme.alpha(m.cs.fgSurface, .12) : Theme.alpha(m.cs.outlineVariant, 0.35)
     }
@@ -96,7 +96,7 @@ Menu {
                 }
                 MSlider {
                     cs: m.cs
-                    width: m.implicitWidth - 16 - 4 - 20 - 14 - 4
+                    width: m.implicitWidth - 16 - 4 - 20 - 14 - 16 // a 16 px inset on its right, as the icon has on its left (the handle sits flush at full volume)
                     anchors.verticalCenter: parent.verticalCenter
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => m.slid(it.modelData.action, v)
