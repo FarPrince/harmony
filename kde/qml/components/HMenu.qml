@@ -37,6 +37,8 @@ Menu {
         color: Theme.seamless ? Qt.rgba(0, 0, 0, .9) : m.cs.surfaceContainerHigh
         border.width: 1
         border.color: Theme.seamless ? Theme.alpha(m.cs.fgSurface, .12) : Theme.alpha(m.cs.outlineVariant, 0.35)
+        // the item the pointer last rested on stays highlighted after it leaves the menu; clear it, so no row looks focused
+        HoverHandler { onHoveredChanged: if (!hovered) m.currentIndex = -1 }
     }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastEffects } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 90 } }
@@ -95,12 +97,15 @@ Menu {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 MSlider {
+                    id: volume
                     cs: m.cs
                     width: Math.max(40, it.contentItem.width - 4 - 20 - 14 - 4) // what the row leaves: the item's own padding is already off contentItem, so this ends as far from the right edge as the icon starts from the left
                     anchors.verticalCenter: parent.verticalCenter
                     value: Backend.muted ? 0 : Backend.volume
                     onMoved: (v) => m.slid(it.modelData.action, v)
                 }
+                // keeps the slider on the volume while the menu is open (the M key mutes without touching it)
+                Binding { target: volume; property: "value"; value: Backend.muted ? 0 : Backend.volume }
             }
             background: Rectangle {
                 radius: Theme.md
